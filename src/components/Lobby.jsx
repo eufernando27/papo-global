@@ -1,0 +1,27 @@
+import {useEffect,useState} from 'react'
+import {Users,Search} from 'lucide-react'
+import {supabase,LANGS,LEVELS} from '../lib/supabase'
+import Avatar from './Avatar'
+export default function Lobby({onJoin}){
+  const [rooms,setRooms]=useState([]),[lang,setLang]=useState('Todos'),[lvl,setLvl]=useState('Qualquer nível'),[q,setQ]=useState('')
+  const load=async()=>{const {data}=await supabase.from('rooms').select('*,owner:profiles(display_name,is_vip),room_participants(user_id,profiles(display_name,avatar_url,is_vip))').order('created_at',{ascending:false});setRooms(data||[])}
+  useEffect(()=>{load();const c=supabase.channel('lobby').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},load).on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},load).subscribe();return()=>supabase.removeChannel(c)},[])
+  const count=l=>l==='Todos'?rooms.length:rooms.filter(r=>r.language===l).length
+  const shown=rooms.filter(r=>(lang==='Todos'||r.language===lang)&&(lvl==='Qualquer nível'||r.level===lvl)&&(r.topic+r.language).toLowerCase().includes(q.toLowerCase()))
+    .sort((a,b)=>(b.owner?.is_vip?1:0)-(a.owner?.is_vip?1:0))
+  const pill=on=>`px-4 py-1.5 rounded-full text-sm whitespace-nowrap ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
+  return <div className="p-4 max-w-6xl mx-auto space-y-4">
+    <div className="relative"><Search size={18} className="absolute left-3 top-3.5 text-gray-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar por tópico ou idioma" className="w-full rounded-xl bg-white/5 border border-white/10 pl-10 pr-4 py-3 outline-none focus:border-cyan-400"/></div>
+    <div className="flex gap-2 overflow-x-auto pb-1">{['Todos',...LANGS].map(l=><button key={l} onClick={()=>setLang(l)} className={pill(lang===l)}>{l} ({count(l)})</button>)}</div>
+    <div className="flex gap-2 overflow-x-auto pb-1">{['Qualquer nível',...LEVELS].map(l=><button key={l} onClick={()=>setLvl(l)} className={pill(lvl===l)}>{l}</button>)}</div>
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {shown.length===0&&<p className="text-gray-500">Nenhuma sala ativa. Crie a primeira!</p>}
+      {shown.map(r=>{const ps=r.room_participants||[],full=ps.length>=r.max_participants,vip=r.owner?.is_vip
+        return <div key={r.id} className={`glass rounded-2xl p-4 space-y-3 ${vip?'border-amber-400 shadow-[0_0_20px_rgba(251,191,36,.35)]':''}`}>
+          <div className="flex justify-between text-xs"><span className="text-cyan-300">{r.language} · {r.level}</span>{vip&&<span className="text-amber-400">★ Café</span>}</div>
+          <h3 className="font-bold text-lg">{r.topic}</h3>
+          <div className="flex -space-x-2 min-h-[32px]">{ps.slice(0,6).map(p=><Avatar key={p.user_id} p={p.profiles} size={32}/>)}</div>
+          <div className="flex justify-between items-center"><span className="text-sm text-gray-400 flex gap-1 items-center"><Users size={14}/>{ps.length}/{r.max_participants} · {r.max_participants-ps.length} vagas</span>
+            <button disabled={full} onClick={()=>onJoin(r)} className={`${vip?'gold':'neon text-white'} rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-40`}>{full?'Lotada':'Entrar na Sala'}</button></div></div>})}
+    </div></div>
+}
