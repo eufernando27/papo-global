@@ -3,3 +3,19 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 .glass{background:rgba(255,255,255,.05);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1)}
 .neon{background:linear-gradient(90deg,#6366f1,#22d3ee)}
 .gold{background:linear-gradient(90deg,#f59e0b,#fde047);color:#1a1200}
+/* Efeitos no nick (Café VIP) */
+.fx-glitter,.fx-rainbow,.fx-gold,.fx-fire{background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:fx-slide 2.5s linear infinite}
+.fx-glitter{background-image:linear-gradient(90deg,#f0abfc,#fff,#67e8f9,#f0abfc);filter:drop-shadow(0 0 5px rgba(240,171,252,.8))}
+.fx-rainbow{background-image:linear-gradient(90deg,#f87171,#fbbf24,#34d399,#60a5fa,#a78bfa,#f87171)}
+.fx-gold{background-image:linear-gradient(90deg,#b45309,#fde047,#fff7cc,#f59e0b,#b45309);filter:drop-shadow(0 0 5px rgba(251,191,36,.7))}
+.fx-fire{background-image:linear-gradient(90deg,#dc2626,#f97316,#facc15,#f97316,#dc2626);filter:drop-shadow(0 0 6px rgba(249,115,22,.9));animation:fx-slide 1.2s linear infinite,fx-flicker .18s ease-in-out infinite alternate}
+.fx-neon{color:#67e8f9;text-shadow:0 0 5px #22d3ee,0 0 12px #0891b2,0 0 22px #0e7490;animation:fx-pulse 1.6s ease-in-out infinite}
+@keyframes fx-slide{to{background-position:200% center}}
+@keyframes fx-flicker{from{filter:drop-shadow(0 0 4px rgba(249,115,22,.7))}to{filter:drop-shadow(0 0 9px rgba(234,88,12,1))}}
+@keyframes fx-pulse{0%,100%{text-shadow:0 0 5px #22d3ee,0 0 12px #0891b2}50%{text-shadow:0 0 8px #67e8f9,0 0 20px #22d3ee,0 0 32px #0891b2}}
+/* Temas de sala (Café VIP) */
+.theme-sunset{background:linear-gradient(160deg,rgba(124,45,18,.55),rgba(131,24,67,.45),#0B0F19)}
+.theme-ocean{background:linear-gradient(160deg,rgba(8,47,73,.65),rgba(19,78,94,.5),#0B0F19)}
+.theme-forest{background:linear-gradient(160deg,rgba(20,83,45,.55),rgba(6,78,59,.45),#0B0F19)}
+.theme-galaxy{background:linear-gradient(160deg,rgba(76,29,149,.6),rgba(30,27,75,.55),#0B0F19)}
+.theme-candy{background:linear-gradient(160deg,rgba(157,23,77,.5),rgba(124,58,237,.4),#0B0F19)}
