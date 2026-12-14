@@ -4,10 +4,12 @@ import {supabase,LANGS,LEVELS} from '../lib/supabase'
 import Avatar from './Avatar'
 export default function Lobby({onJoin}){
   const [rooms,setRooms]=useState([]),[lang,setLang]=useState('Todos'),[lvl,setLvl]=useState('Qualquer nível'),[q,setQ]=useState('')
-  const load=async()=>{const {data}=await supabase.from('rooms').select('*,owner:profiles(display_name,is_vip),room_participants(user_id,profiles(display_name,avatar_url,is_vip))').order('created_at',{ascending:false});setRooms(data||[])}
-  useEffect(()=>{load();const c=supabase.channel('lobby').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},load).on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},load).subscribe();return()=>supabase.removeChannel(c)},[])
+  const load=async()=>{const {data,error}=await supabase.from('rooms').select('*,owner:profiles!rooms_owner_id_fkey(display_name,is_vip),room_participants(user_id,profiles(display_name,avatar_url,is_vip))').order('created_at',{ascending:false});if(!error)setRooms(data||[])}
+  useEffect(()=>{load();const c=supabase.channel('lobby').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},load).on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},load).subscribe()
+    const iv=setInterval(load,20000);const onFocus=()=>load();window.addEventListener('focus',onFocus)
+    return()=>{supabase.removeChannel(c);clearInterval(iv);window.removeEventListener('focus',onFocus)}},[])
   const count=l=>l==='Todos'?rooms.length:rooms.filter(r=>r.language===l).length
-  const shown=rooms.filter(r=>(lang==='Todos'||r.language===lang)&&(lvl==='Qualquer nível'||r.level===lvl)&&(r.topic+r.language).toLowerCase().includes(q.toLowerCase()))
+  const shown=rooms.filter(r=>(lang==='Todos'||r.language===lang)&&(lvl==='Qualquer nível'||r.level===lvl||r.level==='Qualquer nível')&&(r.topic+r.language).toLowerCase().includes(q.toLowerCase()))
     .sort((a,b)=>(b.owner?.is_vip?1:0)-(a.owner?.is_vip?1:0))
   const pill=on=>`px-4 py-1.5 rounded-full text-sm whitespace-nowrap ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
   return <div className="p-4 max-w-6xl mx-auto space-y-4">
