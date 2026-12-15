@@ -71,6 +71,9 @@ export default function App(){
           setToast(`💎 +${p.new.diamonds-diamondsRef.current} diamantes! Alguém te presenteou 🎁`)
         diamondsRef.current=p.new.diamonds
         setWallet(w=>({coins:p.new.coins,diamonds:p.new.diamonds,
+          paid_coins:p.new.paid_coins,free_coins:p.new.coins-(p.new.paid_coins||0),
+          diamonds_cashable:p.new.diamonds_cashable,
+          diamonds_locked:p.new.diamonds-(p.new.diamonds_cashable||0),
           streak:p.new.streak,login_claimed_today:w?.login_claimed_today}))})
       .subscribe()
     return()=>{window.removeEventListener('coins-changed',onCoins)
