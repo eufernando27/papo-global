@@ -5,16 +5,18 @@ import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,f
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Games from './Games'
+import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {claimMission} from '../lib/coins'
 import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
-function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
+function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
   const hasVid=stream?.getVideoTracks().length>0&&!camOff
   return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${ultraActive(p?.profiles)?'border-fuchsia-400':vipActive(p?.profiles)?'border-amber-400':''}`}>
     <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
+    <WatchChip p={p} watching={watching} onWatch={onWatch}/>
     <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={()=>onProfile?.({id:p.user_id,...p?.profiles})} title="Ver perfil" className={nickFx(p?.profiles)}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
@@ -22,6 +24,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
+  const [watchId,setWatchId]=useState(null),[ytOpen,setYtOpen]=useState(false)
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all')
@@ -70,7 +73,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
 
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
-      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role)return;loadPeople()})
+      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
         setMsgs(m=>m.some(x=>x.id===p.new.id)?m:[...m,p.new])
         if(p.new.user_id!==me.id){if(p.new.system){if(p.new.content?.includes('entrou na sala'))somAlguemEntrou()}
@@ -91,7 +94,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     ;(async()=>{
       const type=mediaTypeRef.current
       const joinRow=async()=>{const {error:joinErr}=await supabase.from('room_participants')
-          .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
+          .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
         if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
         somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);claimMission('join_room');return true}
       if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
@@ -122,7 +125,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople()}}
     const onShow=e=>{if(e.persisted&&leftRef.current){leftRef.current=false // voltou do bfcache: entra de novo
       supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
-        role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()}).then(loadPeople)}}
+        role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),
+        youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0}).then(loadPeople)}}
     window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
     window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
     return()=>{dead=true;clearInterval(hb)
@@ -161,6 +165,21 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     say(type==='kick'?`${name} foi removido da sala por 10 minutos`:`${name} foi banido da sala`);loadBans()}
   const unban=b=>supabase.from('room_bans').delete()
     .eq('room_id',room.id).eq('user_id',b.user_id).then(loadBans)
+  const watchPerson=people.find(p=>p.user_id===watchId&&p.youtube_id)
+  useEffect(()=>{if(watchId&&people.length&&!watchPerson)setWatchId(null)},[people,watchId])
+  const setVideo=async(id,offset,title)=>{
+    const {error}=await supabase.from('room_participants')
+      .update({youtube_id:id,youtube_started_at:new Date().toISOString(),youtube_title:title,youtube_offset:offset||0})
+      .eq('room_id',room.id).eq('user_id',me.id)
+    if(error)return alert(error.message)
+    setYtOpen(false);setWatchId(me.id);loadPeople()
+    say(`📺 ${me.display_name} colocou um vídeo do YouTube${title?': '+title:''} — clique no ▶ no nome para assistir junto!`)}
+  const stopVideo=async()=>{
+    const {error}=await supabase.from('room_participants')
+      .update({youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
+      .eq('room_id',room.id).eq('user_id',me.id)
+    if(error)return alert(error.message)
+    setYtOpen(false);loadPeople();say(`📺 ${me.display_name} parou o vídeo do YouTube`)}
   const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
   const promote=p=>supabase.from('room_participants').update({role:'coowner'}).eq('room_id',room.id).eq('user_id',p.user_id)
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
@@ -176,6 +195,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           {MEDIA_TYPES.map(m=><option key={m.id} value={m.id} className="text-black">{m.emoji} {m.label}</option>)}</select>}
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
+      {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
       {mediaType==='text'
         ?<div className="flex-1 overflow-auto content-start">
           <p className="text-sm text-gray-400 mb-3">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>
@@ -187,6 +207,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
                 <span className={nickFx(p.profiles)}>{p.profiles?.display_name}</span>
               </button>
               {p.role==='owner'&&<Star size={13} className="text-amber-400"/>}
+              <WatchChip p={p} compact watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}/>
               {p.user_id!==me.id&&<FollowButton meId={me.id} userId={p.user_id} compact/>}
               {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={14} className="text-amber-400"/></button>
                 <button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={14} className="text-red-400"/></button></>}
@@ -194,7 +215,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           </div></div>
         :<div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
           {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
-            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]} onProfile={onProfile}
+            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]} onProfile={onProfile} watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}
               tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
         </div>}
       <div className="flex justify-center gap-3 pt-3">
@@ -205,6 +226,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {(mediaType==='all'||mediaType==='video')&&<button onClick={share} title="Compartilhar tela" className={btn(true)}><MonitorUp/></button>}
         <button onClick={()=>setGiftOpen(true)} title="Enviar presente 🎁 (só VIP/Ultra recebe)"
           className="rounded-full p-3 bg-fuchsia-600/80 hover:bg-fuchsia-600 text-xl leading-none">🎁</button>
+        <button onClick={()=>setYtOpen(true)} title={mine?.youtube_id?'Meu vídeo do YouTube: trocar ou parar':'Colocar um vídeo do YouTube 📺'}
+          className={`rounded-full p-3 text-xl leading-none ${mine?.youtube_id?'bg-red-600 hover:bg-red-500':'bg-red-600/60 hover:bg-red-600'}`}>📺</button>
         <Games channelRef={chRef} me={me} isOwner={isOwner} people={people}/>
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
@@ -225,6 +248,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Mensagem... use @nome" className="flex-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none"/>
         <button onClick={send} className="neon rounded-xl px-3"><Send size={18}/></button></div></div>
     <GiftOverlay gift={giftFx}/>
+    {ytOpen&&<YouTubePicker current={mine} onSave={setVideo} onStop={stopVideo} onClose={()=>setYtOpen(false)}/>}
     {giftOpen&&<GiftPicker me={me} context="room" contextId={room.id}
       receivers={people.map(p=>({id:p.user_id,...p.profiles}))}
       onClose={()=>setGiftOpen(false)}
