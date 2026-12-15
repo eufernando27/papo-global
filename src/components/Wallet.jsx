@@ -57,14 +57,20 @@ export default function Wallet({me,onClose}){
   const buy=async plan=>{if(busy)return;setBusy(plan);setWdErr('')
     try{await buyCoins(plan)}catch(e){setBusy('');setWdErr(e.message)}}
 
-  const cashable=w?.diamonds_cashable??0
+  // Anti-chargeback: só o diamante maturado (+7 dias do presente) saca agora.
+  const cashable=w?.diamonds_matured??w?.diamonds_cashable??0
+  const maturing=w?.diamonds_maturing??0
+  const accountTooYoung=(w?.account_age_days??99)<7
   const wdAmount=parseInt(wdDiamonds,10)||0
   const hasOpenWd=withdrawals.some(x=>x.status==='pending'||x.status==='approved')
   const withdraw=async()=>{if(busy)return;setWdErr('');setWdOk('')
     if(wdAmount<WITHDRAW_MIN)return setWdErr(
       `Saque mínimo de ${WITHDRAW_MIN.toLocaleString('pt-BR')} diamantes sacáveis (${fmtBRL(diamondsToBRL(WITHDRAW_MIN))}).`)
+    if(accountTooYoung)return setWdErr(
+      'Sua conta precisa ter pelo menos 7 dias para pedir saque.')
     if(wdAmount>cashable)return setWdErr(
-      `Você tem ${cashable.toLocaleString('pt-BR')} diamantes sacáveis.`)
+      `Você tem ${cashable.toLocaleString('pt-BR')} diamantes sacáveis agora`+
+      (maturing>0?` (${maturing.toLocaleString('pt-BR')} ainda na carência de 7 dias).`:'.'))
     if(pixKey.trim().length<3)return setWdErr('Informe sua chave Pix.')
     setBusy('withdraw')
     try{const d=await requestWithdrawal(wdAmount,pixKey.trim())
@@ -90,8 +96,11 @@ export default function Wallet({me,onClose}){
             <div className="text-3xl font-extrabold text-cyan-300">💎 {w?.diamonds??'...'}</div>
             <div className="text-xs text-gray-400 mt-1">diamantes de presentes</div>
             {w&&<div className="text-[11px] text-emerald-300 mt-0.5">
-              💰 {(w.diamonds_cashable??0).toLocaleString('pt-BR')} sacáveis
-              {' '}({fmtBRL(diamondsToBRL(w.diamonds_cashable??0))})</div>}</div>
+              💎 {(w.diamonds_matured??w.diamonds_cashable??0).toLocaleString('pt-BR')} sacáveis agora
+              {' '}({fmtBRL(diamondsToBRL(w.diamonds_matured??w.diamonds_cashable??0))})
+              {maturing>0&&<span className="block text-amber-300">
+                ⏳ {maturing.toLocaleString('pt-BR')} liberando em até 7 dias</span>}
+            </div>}</div>
         </div>
         <p className="text-center text-sm mt-3">
           {w?.streak>0
@@ -160,14 +169,33 @@ export default function Wallet({me,onClose}){
           <div className="rounded-2xl bg-white/5 border border-emerald-400/20 p-3 space-y-2.5">
             <p className="text-sm text-gray-300">
               Você tem <b className="text-cyan-300">💎 {(w?.diamonds??0).toLocaleString('pt-BR')}</b> no
-              total, sendo <b className="text-emerald-300">{cashable.toLocaleString('pt-BR')} sacáveis</b>{' '}
+              total, sendo <b className="text-emerald-300">{cashable.toLocaleString('pt-BR')} sacáveis agora</b>{' '}
               ({fmtBRL(diamondsToBRL(cashable))}).
-              {(w?.diamonds_locked??0)>0&&<> Os outros {(w.diamonds_locked).toLocaleString('pt-BR')} vieram
+              {maturing>0&&<> Outros <b className="text-amber-300">{maturing.toLocaleString('pt-BR')}</b> estão
+                na carência e liberam em até 7 dias
+                {w?.next_release_at&&<> — próxima liberação:{' '}
+                  <b>{(w.next_release_amount??0).toLocaleString('pt-BR')} 💎</b> em{' '}
+                  <b>{new Date(w.next_release_at).toLocaleDateString('pt-BR')}</b></>}.</>}
+              {(w?.diamonds_locked??0)>0&&<> Os {(w.diamonds_locked).toLocaleString('pt-BR')} restantes vieram
                 de moedas grátis (jogos/missões) e não viram dinheiro.</>}</p>
             <p className="text-xs text-gray-400">Regras: <b>100 diamantes sacáveis =
               R$ 3,50</b> · saque mínimo de <b>1.000 💎 (R$ 35,00)</b> · só é sacável
               o diamante gerado por presente pago com moeda comprada · o pedido passa
               por análise e o Pix é enviado manualmente após a aprovação.</p>
+            <div className="rounded-xl bg-amber-400/5 border border-amber-400/20 p-2.5">
+              <p className="text-[11px] text-gray-400 leading-relaxed">
+                🛡️ <b className="text-amber-200">Segurança do saque:</b> os diamantes
+                ficam em <b>carência de 7 dias</b> após o presente antes de poder
+                sacar, e a conta precisa ter pelo menos <b>7 dias</b>. Se a compra
+                das moedas for estornada ou contestada (chargeback), os diamantes
+                gerados podem ser <b>cancelados</b>, inclusive de um saque já
+                pedido. Fraude, auto-presente com conta falsa ou abuso resultam em
+                <b> banimento e perda dos diamantes</b>, sem direito a saque.</p>
+            </div>
+            {accountTooYoung&&<p className="text-sm text-amber-300">⏳ Sua conta tem{' '}
+              {w?.account_age_days??0} dia(s) — o saque libera quando ela completar
+              7 dias{w?.withdraw_eligible_at&&<> ({new Date(w.withdraw_eligible_at)
+                .toLocaleDateString('pt-BR')})</>}.</p>}
             {hasOpenWd
               ?<p className="text-sm text-amber-300">⏳ Você já tem um saque em
                 andamento — aguarde ele ser concluído para pedir outro.</p>
@@ -183,7 +211,7 @@ export default function Wallet({me,onClose}){
                 <input placeholder="Sua chave Pix (CPF, e-mail, celular ou aleatória)"
                   value={pixKey} onChange={e=>setPixKey(e.target.value)} maxLength={140}
                   className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-emerald-400 text-sm"/>
-                <button onClick={withdraw} disabled={busy==='withdraw'}
+                <button onClick={withdraw} disabled={busy==='withdraw'||accountTooYoung}
                   className="w-full rounded-xl py-3 font-extrabold text-sm text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-90 disabled:opacity-50">
                   {busy==='withdraw'?'Enviando pedido...'
                     :wdAmount>0?`Pedir saque de ${fmtBRL(diamondsToBRL(wdAmount))} via Pix`

@@ -103,6 +103,15 @@ export function AdminPanel({me,online,onClose,onProfile}){
                 <button onClick={()=>copyPix(w)} title="Copiar chave Pix"
                   className="bg-white/10 rounded-full px-2 py-1 flex items-center gap-1 shrink-0">
                   <Copy size={11}/>{copied===w.id?'Copiado!':'Copiar'}</button></p>
+              {w.account_age_days!==undefined&&(()=>{const risk=
+                  w.account_age_days<30||(w.top_sender_share??0)>70
+                return <p className={`text-xs ${risk?'text-amber-300':'text-gray-400'}`}>
+                  {risk?'⚠️ Risco: ':'🛡️ '}Conta com {w.account_age_days} dia(s) ·
+                  {' '}{w.distinct_senders??0} remetente(s) de presentes ·
+                  {' '}maior remetente = {w.top_sender_share??0}% dos diamantes
+                  {w.account_age_days<30&&' · conta nova (<30 dias)'}
+                  {(w.top_sender_share??0)>70&&' · concentrado num remetente só'}
+                </p>})()}
               {w.admin_note&&<p className="text-xs text-gray-500">Obs: {w.admin_note}</p>}
               {(w.status==='pending'||w.status==='approved')&&
                 <div className="flex gap-2 pt-0.5">
