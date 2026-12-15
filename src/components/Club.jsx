@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import Peer from 'peerjs'
+import {resilientPeer} from '../lib/peer'
 import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2} from 'lucide-react'
 import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
@@ -7,7 +7,6 @@ import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
 import {GiftPicker,GiftOverlay} from './Gifts'
 
-const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
 const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height=2
   const s=c.captureStream(1)
@@ -20,7 +19,7 @@ const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height
 function Stage({me,live,hosting,onExit}){
   const [stream,setStream]=useState(null),[viewers,setViewers]=useState(0),[msgs,setMsgs]=useState([])
   const [txt,setTxt]=useState(''),[mic,setMic]=useState(true),[cam,setCam]=useState(true)
-  const [err,setErr]=useState(''),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
+  const [err,setErr]=useState(''),[conn,setConn]=useState(null),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
   const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
@@ -36,11 +35,11 @@ function Stage({me,live,hosting,onExit}){
           text:`${payload.fromName} enviou ${payload.emoji} para ${payload.toName}!`}])})
       .on('presence',{event:'sync'},()=>setViewers(Math.max(0,Object.keys(ch.presenceState()).length-1)))
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
-      .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){setDeleted(!!payload.deleted);setEnded(true)}})
+      .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
-        p=>{if(!p.new.active&&!hosting)setEnded(true)})
+        p=>{if(!p.new.active&&!hosting){c.markEnded?.();setConn(null);setEnded(true)}})
       .on('postgres_changes',{event:'DELETE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
-        ()=>{if(!hosting){setDeleted(true);setEnded(true)}})
+        ()=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(true);setEnded(true)}})
       .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,name:me.display_name,host:hosting})})
     c.ch=ch
     ;(async()=>{
@@ -51,27 +50,56 @@ function Stage({me,live,hosting,onExit}){
           catch{return setErr('Sem acesso ao microfone/câmera. Permita no navegador e tente de novo.')}}
         if(dead){local.getTracks().forEach(t=>t.stop());return}
         c.local=local;setStream(local)
-        const peer=new Peer(live.peer_id,ICE);c.peer=peer
-        peer.on('call',call=>{c.calls[call.peer]=call;call.answer(c.local)
-          call.on('close',()=>delete c.calls[call.peer])})
-        peer.on('error',e=>setErr('Erro de conexão: '+e.type))
+        // Host resiliente: se o socket cair ("network"), reconecta/recria
+        // com o mesmo peer_id da live; espectadores religam sozinhos.
+        c.peer=resilientPeer({id:live.peer_id,
+          onCall:call=>{const old=c.calls[call.peer]
+            if(old&&old!==call){try{old.close()}catch{}}
+            c.calls[call.peer]=call;call.answer(c.local)
+            call.on('close',()=>{if(c.calls[call.peer]===call)delete c.calls[call.peer]})
+            call.on('error',()=>{})},
+          onStatus:st=>{if(!dead)setConn(st)}})
       }else{
-        const peer=new Peer(ICE);c.peer=peer
-        let tries=0
-        const callHost=()=>{if(dead)return
-          const call=peer.call(live.peer_id,dummyStream());if(!call)return
-          c.call=call
-          call.on('stream',s=>setStream(s))
-          call.on('close',()=>{if(!dead)setEnded(true)})}
-        peer.on('open',callHost)
-        peer.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<5)setTimeout(callHost,2000)
-          else if(!dead)setErr('Não consegui conectar na live ('+e.type+').')})
+        // Espectador resiliente: queda de rede/ICE religa p/ o host em
+        // vez de encerrar a live na tela. Só broadcast/DB encerra.
+        let endedRef=false,lastCall=0
+        const callHost=()=>{
+          if(dead||endedRef)return
+          const now=Date.now();if(now-lastCall<2500)return;lastCall=now
+          const call=c.peer?.call(live.peer_id,dummyStream());if(!call)return
+          const old=c.call;c.call=call
+          if(old&&old!==call){try{old.close()}catch{}}
+          call.on('stream',s=>{setStream(s);setConn(null)})
+          call.on('error',()=>{})
+          call.on('close',()=>{if(dead||endedRef||c.call!==call)return
+            setConn('reconnecting');setTimeout(callHost,2000)})
+          call.peerConnection?.addEventListener?.('iceconnectionstatechange',()=>{
+            const st=call.peerConnection.iceConnectionState
+            if(st==='connected'||st==='completed'){setConn(null);return}
+            if(st!=='disconnected'&&st!=='failed')return
+            if(dead||endedRef||c.call!==call)return
+            setConn('reconnecting')
+            setTimeout(()=>{if(c.call===call&&
+              !['connected','completed'].includes(call.peerConnection.iceConnectionState))
+              callHost()},st==='failed'?800:6000)})}
+        c.callHost=callHost
+        c.peer=resilientPeer({
+          onStatus:st=>{if(!dead&&!endedRef)setConn(st)},
+          onPeerUnavailable:()=>{if(!dead&&!endedRef){setConn('reconnecting')
+            setTimeout(callHost,2500)}}, // host reconectando: tenta de novo
+          onOpen:()=>callHost()})
+        c.markEnded=()=>{endedRef=true}
       }
     })()
     const bye=()=>{if(hosting)supabase.from('lives')
       .update({active:false,ended_at:new Date().toISOString()}).eq('id',live.id)}
+    const onBack=()=>{c.peer?.kick();if(!hosting)c.callHost?.()}
+    window.addEventListener('online',onBack)
+    document.addEventListener('visibilitychange',onBack)
     window.addEventListener('pagehide',bye)
-    return()=>{dead=true;window.removeEventListener('pagehide',bye);bye()
+    return()=>{dead=true;window.removeEventListener('online',onBack)
+      document.removeEventListener('visibilitychange',onBack)
+      window.removeEventListener('pagehide',bye);bye()
       c.call?.close();Object.values(c.calls).forEach(x=>x.close());c.peer?.destroy()
       c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
@@ -93,6 +121,7 @@ function Stage({me,live,hosting,onExit}){
     <div className="flex items-center gap-3 flex-wrap">
       <span className="live-dot"/><b className="text-lg">{live.title}</b>
       <span className="text-sm text-gray-400 flex items-center gap-1"><Eye size={15}/>{viewers} assistindo</span>
+      {conn&&!ended&&<span className="text-sm text-amber-300 animate-pulse">🔄 Reconectando {hosting?'a live':'áudio'}…</span>}
       {err&&<span className="text-sm text-red-400">{err}</span>}
       {hosting
         ?<span className="ml-auto flex gap-2 flex-wrap">

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import Peer from 'peerjs'
+import {resilientPeer} from '../lib/peer'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2} from 'lucide-react'
 import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,nickFx,effectActive,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
@@ -25,9 +25,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
   const [watchId,setWatchId]=useState(null),[ytOpen,setYtOpen]=useState(false)
-  const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
+  const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState(''),[conn,setConn]=useState(null)
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
-  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all')
+  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([])
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content,system:true})
@@ -50,7 +50,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
       .order('created_at',{ascending:false});setBans(data||[])}
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').eq('room_id',room.id).order('joined_at')
-    const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));setPeople(list)
+    const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));peopleRef.current=list;setPeople(list)
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
   // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);
@@ -107,14 +107,55 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       if(type==='audio')setCam(false)
       if(dead){local.getTracks().forEach(t=>t.stop());return}
       c.local=local;addStream(myPeer,local)
-      const peer=new Peer(myPeer,{config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}});c.peer=peer
-      const handle=call=>{c.calls[call.peer]=call;call.on('stream',s=>addStream(call.peer,s));call.on('close',()=>{delete c.calls[call.peer];setStreams(o=>{const n={...o};delete n[call.peer];return n})})}
-      peer.on('call',call=>{call.answer(c.local);handle(call)})
-      peer.on('error',e=>setErr('Erro de conexão: '+e.type))
-      peer.on('open',async()=>{
-        if(!await joinRow())return
-        const {data}=await supabase.from('room_participants').select('peer_id,last_seen').eq('room_id',room.id).neq('user_id',me.id)
-        data?.filter(freshParticipant).forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))})
+      // Peer resiliente: erro "network" (socket cai no iPhone) não mata
+      // mais o áudio — reconecta/recria com o mesmo id e religa p/ todos.
+      // O stream local (mic/câmera) nunca é parado na recuperação.
+      let joinedOnce=false
+      const recallAt={}
+      const handle=(call,outgoing)=>{
+        if(!call)return
+        const old=c.calls[call.peer]
+        if(old&&old!==call){try{old.close()}catch{}} // chamada nova substitui a velha
+        c.calls[call.peer]=call
+        call.on('stream',s=>{addStream(call.peer,s);if(c.peer?.open)setConn(null)})
+        call.on('close',()=>{if(c.calls[call.peer]!==call)return
+          delete c.calls[call.peer]
+          setStreams(o=>{const n={...o};delete n[call.peer];return n})})
+        call.on('error',()=>{})
+        // ICE caiu p/ esta pessoa: religa só p/ ela (sem sair da sala)
+        const pc=call.peerConnection
+        pc?.addEventListener?.('iceconnectionstatechange',()=>{
+          const st=pc.iceConnectionState
+          if(st==='connected'||st==='completed'){if(c.peer?.open)setConn(null);return}
+          if(st!=='disconnected'&&st!=='failed')return
+          if(dead||leftRef.current||c.calls[call.peer]!==call)return
+          setConn('reconnecting')
+          // quem tem o id "menor" religa primeiro (evita os dois ligando
+          // ao mesmo tempo); o outro lado tenta depois se nada voltar.
+          const delay=st==='failed'?(myPeer<call.peer?600:4000):(myPeer<call.peer?6000:12000)
+          setTimeout(()=>{if(dead||leftRef.current||c.calls[call.peer]!==call)return
+            if(['connected','completed'].includes(pc.iceConnectionState))return
+            recall(call.peer)},delay)})}
+      const recall=peerId=>{
+        if(!peerId||peerId===myPeer||dead||leftRef.current)return
+        const now=Date.now()
+        if(now-(recallAt[peerId]||0)<3000)return // sem tempestade de religadas
+        recallAt[peerId]=now
+        handle(c.peer?.call(peerId,c.local),true)}
+      const callEveryone=()=>peopleRef.current
+        .filter(p=>p.user_id!==me.id&&p.peer_id&&freshParticipant(p))
+        .forEach(p=>recall(p.peer_id))
+      c.peer=resilientPeer({id:myPeer,
+        onCall:call=>{call.answer(c.local);handle(call)},
+        onStatus:st=>{if(!dead)setConn(st)},
+        onPeerUnavailable:()=>{}, // outro lado caiu: ele religa p/ mim ao voltar
+        onOpen:async()=>{
+          if(dead)return
+          if(!joinedOnce){joinedOnce=true
+            if(!await joinRow())return}
+          else await loadPeople() // recuperação: lista fresca antes de religar
+          callEveryone()}})
+      c.recallAll=()=>{c.peer?.kick();callEveryone()}
     })()
     supabase.auth.getSession().then(({data})=>tokenRef.current=data.session?.access_token||null)
     const beat=()=>{if(!leftRef.current)supabase.from('room_participants')
@@ -122,19 +163,22 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const hb=setInterval(()=>{beat();loadPeople()},15000) // heartbeat + expira fantasmas na tela
     const bye=()=>{if(leftRef.current)return;leftRef.current=true
       deleteParticipantKeepalive(room.id,me.id,tokenRef.current)}
-    const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople()}}
+    const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople();c.recallAll?.()}}
     const onShow=e=>{if(e.persisted&&leftRef.current){leftRef.current=false // voltou do bfcache: entra de novo
       supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
         role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),
         youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0}).then(loadPeople)}}
+    const onOnline=()=>c.recallAll?.()
+    window.addEventListener('online',onOnline)
     window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
     window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
     return()=>{dead=true;clearInterval(hb)
+      window.removeEventListener('online',onOnline)
       window.removeEventListener('pagehide',bye);window.removeEventListener('beforeunload',bye)
       window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
       if(!leftRef.current){say(`${me.display_name} saiu da sala`);bye()}
       // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
-      c.stops.forEach(f=>f());c.peer?.destroy();c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
+      c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
 
@@ -153,8 +197,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
     onLeave()}
-  // Barra superior (App) usa isto p/ sair da sala antes de navegar:
-  // clicar numa aba/carteira/loja/perfil sai da sala automaticamente.
+  // Barra superior (App) usa isto p/ sair da sala SÓ ao ir p/ Club/Loja
+  // (páginas cheias) ou trocar de sala pelo painel Salas. Carteira,
+  // perfil, social, criar grupo, Café VIP e admin abrem por cima.
   if(leaveRef)leaveRef.current=leave
   const moderate=async(p,type)=>{const name=p.profiles?.display_name||'esta pessoa'
     if(!confirm(type==='kick'?`Remover ${name} da sala por 10 minutos?`:`Banir ${name} desta sala para sempre?`))return
@@ -193,6 +238,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {isOwner&&<select value={mediaType} onChange={e=>changeMedia(e.target.value)} title="Tipo da sala (só o dono muda)"
           className="ml-2 text-xs rounded-lg bg-white/10 border border-white/10 px-2 py-1 outline-none">
           {MEDIA_TYPES.map(m=><option key={m.id} value={m.id} className="text-black">{m.emoji} {m.label}</option>)}</select>}
+        {conn&&<span className="text-xs text-amber-300 ml-2 animate-pulse">🔄 Reconectando áudio…</span>}
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
       {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
