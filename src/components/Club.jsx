@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
-import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio} from 'lucide-react'
+import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2} from 'lucide-react'
 import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
+import Whiteboard from './Whiteboard'
 
 const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
@@ -18,7 +19,8 @@ const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height
 function Stage({me,live,hosting,onExit}){
   const [stream,setStream]=useState(null),[viewers,setViewers]=useState(0),[msgs,setMsgs]=useState([])
   const [txt,setTxt]=useState(''),[mic,setMic]=useState(true),[cam,setCam]=useState(true)
-  const [err,setErr]=useState(''),[ended,setEnded]=useState(false)
+  const [err,setErr]=useState(''),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
+  const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
   useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
@@ -27,8 +29,12 @@ function Stage({me,live,hosting,onExit}){
     const ch=supabase.channel('club-live-'+live.id,{config:{broadcast:{self:true},presence:{key:me.id}}})
       .on('broadcast',{event:'chat'},({payload})=>setMsgs(m=>[...m.slice(-99),payload]))
       .on('presence',{event:'sync'},()=>setViewers(Math.max(0,Object.keys(ch.presenceState()).length-1)))
+      .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
+      .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
         p=>{if(!p.new.active&&!hosting)setEnded(true)})
+      .on('postgres_changes',{event:'DELETE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
+        ()=>{if(!hosting){setDeleted(true);setEnded(true)}})
       .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,name:me.display_name,host:hosting})})
     c.ch=ch
     ;(async()=>{
@@ -68,6 +74,13 @@ function Stage({me,live,hosting,onExit}){
     R.current.ch?.send({type:'broadcast',event:'chat',payload:{name:me.display_name,text:t,host:hosting}})}
   const toggleMic=()=>{const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
   const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v)}
+  const toggleBoard=on=>{setBoard(on)
+    R.current.ch?.send({type:'broadcast',event:'board-state',payload:{on}})}
+  const endLive=async del=>{
+    R.current.ch?.send({type:'broadcast',event:'live-ended',payload:{deleted:del}})
+    if(del)await supabase.from('lives').delete().eq('id',live.id)
+    else await supabase.from('lives').update({active:false,ended_at:new Date().toISOString()}).eq('id',live.id)
+    onExit()}
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
 
   return <div className="p-4 max-w-6xl mx-auto space-y-3">
@@ -75,8 +88,21 @@ function Stage({me,live,hosting,onExit}){
       <span className="live-dot"/><b className="text-lg">{live.title}</b>
       <span className="text-sm text-gray-400 flex items-center gap-1"><Eye size={15}/>{viewers} assistindo</span>
       {err&&<span className="text-sm text-red-400">{err}</span>}
-      <button onClick={onExit} className="ml-auto bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
-        <PhoneOff size={15}/>{hosting?'Encerrar live':'Sair'}</button>
+      {hosting
+        ?<span className="ml-auto flex gap-2 flex-wrap">
+          <button onClick={()=>toggleBoard(!board)}
+            className={`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${board?'bg-fuchsia-600':'bg-white/10 hover:bg-white/20'}`}>
+            <PenLine size={15}/>{board?'Fechar quadro':'Quadro da aula'}</button>
+          <button onClick={()=>endLive(false)} className="bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+            <PhoneOff size={15}/>Encerrar live</button>
+          {confirmDel
+            ?<button onClick={()=>endLive(true)} className="bg-red-800 border border-red-400 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+              <Trash2 size={15}/>Confirmar exclusão</button>
+            :<button onClick={()=>setConfirmDel(true)} className="bg-white/10 hover:bg-red-900 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+              <Trash2 size={15}/>Finalizar e excluir</button>}
+        </span>
+        :<button onClick={onExit} className="ml-auto bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+          <PhoneOff size={15}/>Sair</button>}
     </div>
     <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
       <div className="relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center frame-galaxy">
@@ -84,8 +110,10 @@ function Stage({me,live,hosting,onExit}){
           ?<video ref={vidRef} autoPlay playsInline controls={!hosting} muted={hosting}
               className="absolute inset-0 w-full h-full object-cover"/>
           :<p className="text-gray-400 text-sm px-4 text-center">
-              {ended?'🔴 A live terminou. Obrigado por assistir!':'Conectando na live...'}</p>}
-        <span className="absolute top-2 left-2 bg-red-600 text-white text-xs font-bold rounded px-2 py-0.5">AO VIVO</span>
+              {ended?(deleted?'🗑️ A live foi finalizada e excluída pelo dono.':'🔴 A live terminou. Obrigado por assistir!'):'Conectando na live...'}</p>}
+        {board&&!ended&&<Whiteboard channelRef={{get current(){return R.current.ch}}}
+          hosting={hosting} onClose={()=>toggleBoard(false)}/>}
+        <span className="absolute top-2 left-2 z-20 bg-red-600 text-white text-xs font-bold rounded px-2 py-0.5">AO VIVO</span>
       </div>
       <div className="glass rounded-2xl flex flex-col p-3 h-72 lg:h-auto min-h-0">
         <b className="text-sm mb-2">💬 Chat da live</b>
@@ -169,6 +197,11 @@ export default function Club({me,openCoffee}){
           <button onClick={()=>setStage({live:l,hosting:l.host_id===me.id})}
             className="ultra w-full rounded-xl py-2.5 font-bold text-sm">
             {l.host_id===me.id?'Voltar para minha live':'▶ Assistir'}</button>
+          {l.host_id===me.id&&<button onClick={async()=>{
+              if(!confirm('Finalizar e excluir esta live? Ela some do Club na hora.'))return
+              await supabase.from('lives').delete().eq('id',l.id);load()}}
+            className="w-full rounded-xl py-2 text-sm font-bold bg-white/5 hover:bg-red-900 flex gap-1 items-center justify-center">
+            <Trash2 size={14}/>Finalizar e excluir live</button>}
         </div>)}
       </div>}
   </div>
