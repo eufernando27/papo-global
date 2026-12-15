@@ -50,3 +50,10 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 /* Coração de curtida */
 .like-pop{animation:like-pop .35s cubic-bezier(.2,2,.4,1)}
 @keyframes like-pop{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
+/* Presente animado na sala/live + toast de moedas */
+.gift-float{animation:gift-float 3.2s ease-out both}
+@keyframes gift-float{0%{transform:translateY(45vh) scale(.4) rotate(-10deg);opacity:0}18%{opacity:1}45%{transform:translateY(0) scale(1.15) rotate(4deg)}60%{transform:translateY(-8px) scale(1)}100%{transform:translateY(-22vh) scale(.95);opacity:0}}
+.gift-pop{animation:gift-pop 3.2s ease-out both}
+@keyframes gift-pop{0%,12%{transform:scale(.7);opacity:0}25%{transform:scale(1.06);opacity:1}35%,85%{transform:scale(1);opacity:1}100%{opacity:0}}
+.coin-toast{animation:coin-toast .35s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes coin-toast{from{transform:translateY(16px) scale(.92);opacity:0}to{transform:none;opacity:1}}
