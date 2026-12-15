@@ -3,6 +3,7 @@ import Peer from 'peerjs'
 import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio} from 'lucide-react'
 import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
+import FollowButton from './FollowButton'
 
 const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
@@ -163,7 +164,8 @@ export default function Club({me,openCoffee}){
               desde {new Date(l.started_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></div>
           <h3 className="font-bold text-lg">{l.title}</h3>
           <div className="flex items-center gap-2"><Avatar p={l.host} size={34}/>
-            <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span></div>
+            <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span>
+            <span className="ml-auto"><FollowButton meId={me.id} userId={l.host_id}/></span></div>
           <button onClick={()=>setStage({live:l,hosting:l.host_id===me.id})}
             className="ultra w-full rounded-xl py-2.5 font-bold text-sm">
             {l.host_id===me.id?'Voltar para minha live':'▶ Assistir'}</button>
