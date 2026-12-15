@@ -13,6 +13,7 @@ import {ShoutBanner,AdminPanel} from './components/Admin'
 import {initSom,somDm,somMudo,setSomMudo} from './lib/sound'
 import {CreateRoom,Coffee,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
+import TermsGate from './components/TermsGate'
 
 export default function App(){
   const [session,setSession]=useState(undefined),[me,setMe]=useState(null),[room,setRoom]=useState(null),[modal,setModal]=useState(null),[social,setSocial]=useState(false),[online,setOnline]=useState([]),[view,setView]=useState('lobby'),[unread,setUnread]=useState({}),[mudo,setMudo]=useState(somMudo())
@@ -90,6 +91,9 @@ export default function App(){
   if(session===undefined)return null
   if(!session&&!guest)return <Auth onGuest={()=>setGuest(true)} initialMode={authMode}/>
   if(!isGuest&&!me)return <p className="p-8">Carregando perfil...</p>
+  // Aceite dos Termos: contas antigas e 1º acesso via Google/Facebook/
+  // celular/link mágico sem aceite registrado ficam bloqueados aqui.
+  if(me&&!me.terms_accepted_at)return <TermsGate onAccepted={loadMe}/>
   const socialEl=social&&me&&<Social me={me} online={online} unread={unread} dmTarget={dmTarget} onProfile={openProfile} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>
   const profileEl=profileUser&&me&&<ProfileView me={me} user={profileUser} currentRoomId={room?.id} onClose={()=>setProfileUser(null)} onJoinRoom={setRoom} onDm={openDm}/>
   if(room&&me)return <><Room key={room.id} room={room} me={me} unreadTotal={unreadTotal} onProfile={openProfile} onLeave={()=>setRoom(null)}/>{socialEl}{profileEl}{walletEl}{toastEl}</>
