@@ -6,6 +6,7 @@ import Lobby from './components/Lobby'
 import Club from './components/Club'
 import Room from './components/Room'
 import Social from './components/Social'
+import ProfileView from './components/ProfileView'
 import Avatar from './components/Avatar'
 import Logo from './components/Logo'
 import {ShoutBanner,AdminPanel} from './components/Admin'
@@ -15,6 +16,9 @@ import {CreateRoom,Coffee,Profile} from './components/Modals'
 export default function App(){
   const [session,setSession]=useState(undefined),[me,setMe]=useState(null),[room,setRoom]=useState(null),[modal,setModal]=useState(null),[social,setSocial]=useState(false),[online,setOnline]=useState([]),[view,setView]=useState('lobby'),[unread,setUnread]=useState({}),[mudo,setMudo]=useState(somMudo())
   const [guest,setGuest]=useState(false),[authMode,setAuthMode]=useState('in'),[promptAuth,setPromptAuth]=useState(false)
+  const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
+  const openProfile=p=>{if(p?.id)setProfileUser(p)}
+  const openDm=p=>{setProfileUser(null);setDmTarget({...p,_ts:Date.now()});setSocial(true)}
   const isGuest=guest&&!session // visitante: vê lobby/Club/gritos, não participa
   const requireAuth=()=>setPromptAuth(true)
   const goAuth=mode=>{setPromptAuth(false);setGuest(false);setAuthMode(mode)}
@@ -54,7 +58,9 @@ export default function App(){
   if(session===undefined)return null
   if(!session&&!guest)return <Auth onGuest={()=>setGuest(true)} initialMode={authMode}/>
   if(!isGuest&&!me)return <p className="p-8">Carregando perfil...</p>
-  if(room&&me)return <Room room={room} me={me} unreadTotal={unreadTotal} onLeave={()=>setRoom(null)}/>
+  const socialEl=social&&me&&<Social me={me} online={online} unread={unread} dmTarget={dmTarget} onProfile={openProfile} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>
+  const profileEl=profileUser&&me&&<ProfileView me={me} user={profileUser} currentRoomId={room?.id} onClose={()=>setProfileUser(null)} onJoinRoom={setRoom} onDm={openDm}/>
+  if(room&&me)return <><Room key={room.id} room={room} me={me} unreadTotal={unreadTotal} onProfile={openProfile} onLeave={()=>setRoom(null)}/>{socialEl}{profileEl}</>
   const tab=on=>`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
   return <div className="min-h-screen">
     <header className="sticky top-0 z-30 glass px-4 py-3 flex items-center gap-3 flex-wrap">
@@ -74,12 +80,12 @@ export default function App(){
       <button onClick={()=>goAuth('up')} className="neon text-white rounded-xl px-4 py-2 font-bold ml-auto">Criar conta grátis</button></div></div>}
     <ShoutBanner/>
     {view==='club'
-      ?<Club me={me} openCoffee={()=>setModal('coffee')} onRequireAuth={requireAuth}/>
-      :<Lobby me={me} onJoin={setRoom} onRequireAuth={requireAuth}/>}
-    {social&&me&&<Social me={me} online={online} unread={unread} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>}
+      ?<Club me={me} openCoffee={()=>setModal('coffee')} onRequireAuth={requireAuth} onProfile={openProfile}/>
+      :<Lobby me={me} onJoin={setRoom} onRequireAuth={requireAuth} onProfile={openProfile}/>}
+    {socialEl}{profileEl}
     {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={r=>{setModal(null);setRoom(r)}}/>}
     {modal==='coffee'&&me&&<Coffee me={me} onClose={()=>setModal(null)} onDone={loadMe}/>}
-    {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onClose={()=>setModal(null)}/>}
+    {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
     {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openCoffee={()=>setModal('coffee')} openClub={()=>setView('club')}/>}
     {promptAuth&&<div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={()=>setPromptAuth(false)}>
       <div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-sm space-y-4 text-center" onClick={e=>e.stopPropagation()}>
