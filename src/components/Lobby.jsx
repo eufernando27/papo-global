@@ -1,13 +1,13 @@
 import {useEffect,useState} from 'react'
 import {Users,Search,Hourglass} from 'lucide-react'
-import {supabase,LANGS,LEVELS,vipOrUltra,ultraActive,frameClass,sha256} from '../lib/supabase'
+import {supabase,LANGS,LEVELS,vipOrUltra,ultraActive,frameClass,sha256,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
 export default function Lobby({me,onJoin}){
   const [rooms,setRooms]=useState([]),[lang,setLang]=useState('Todos'),[lvl,setLvl]=useState('Qualquer nível'),[q,setQ]=useState(''),[now,setNow]=useState(Date.now())
-  const load=async()=>{const {data,error}=await supabase.from('rooms').select('*,owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect),room_participants(user_id,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect))').order('created_at',{ascending:false});if(!error)setRooms(data||[])}
+  const load=async()=>{const {data,error}=await supabase.from('rooms').select('*,owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect),room_participants(user_id,last_seen,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect))').order('created_at',{ascending:false});if(!error)setRooms(data||[])}
   useEffect(()=>{load();supabase.rpc('cleanup_expired_rooms').then(()=>load())
-    const c=supabase.channel('lobby').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},load).on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},load).subscribe()
-    const iv=setInterval(()=>{setNow(Date.now());load()},20000)
+    const c=supabase.channel('lobby').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},load).on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},p=>{if(p.eventType!=='UPDATE')load()}).subscribe()
+    const iv=setInterval(()=>{setNow(Date.now());supabase.rpc('cleanup_expired_rooms').then(load,load)},20000)
     const tick=setInterval(()=>setNow(Date.now()),1000)
     const onFocus=()=>load();window.addEventListener('focus',onFocus)
     return()=>{supabase.removeChannel(c);clearInterval(iv);clearInterval(tick);window.removeEventListener('focus',onFocus)}},[])
@@ -16,8 +16,11 @@ export default function Lobby({me,onJoin}){
   // Sala vazia só some 1 minuto depois que o último saiu (empty_since);
   // sala recém-criada que ninguém entrou usa created_at. Vencida = escondida
   // aqui e apagada pelo cleanup_expired_rooms.
-  const emptyFor=r=>(r.room_participants?.length||0)===0
-    ?now-new Date(r.empty_since||r.created_at).getTime():0
+  const present=r=>(r.room_participants||[]).filter(freshParticipant)
+  const emptyFor=r=>{if(present(r).length)return 0
+    const lastSeen=Math.max(0,...(r.room_participants||[]).map(p=>p.last_seen?new Date(p.last_seen).getTime():0))
+    const start=r.empty_since?new Date(r.empty_since).getTime():(lastSeen||new Date(r.created_at).getTime())
+    return now-start}
   const alive=rooms.filter(r=>emptyFor(r)<60000)
   const count=l=>l==='Todos'?alive.length:alive.filter(r=>r.language===l).length
   const shown=alive.filter(r=>(lang==='Todos'||r.language===lang)&&(lvl==='Qualquer nível'||r.level===lvl||r.level==='Qualquer nível')&&(r.topic+r.language).toLowerCase().includes(q.toLowerCase()))
@@ -29,7 +32,7 @@ export default function Lobby({me,onJoin}){
     <div className="flex gap-2 overflow-x-auto pb-1">{['Qualquer nível',...LEVELS].map(l=><button key={l} onClick={()=>setLvl(l)} className={pill(lvl===l)}>{l}</button>)}</div>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {shown.length===0&&<p className="text-gray-500">Nenhuma sala ativa. Crie a primeira!</p>}
-      {shown.map(r=>{const ps=r.room_participants||[],full=ps.length>=r.max_participants,vip=vipOrUltra(r.owner),ultra=ultraActive(r.owner),empty=emptyFor(r)
+      {shown.map(r=>{const ps=present(r),full=ps.length>=r.max_participants,vip=vipOrUltra(r.owner),ultra=ultraActive(r.owner),empty=emptyFor(r)
         return <div key={r.id} className={`glass rounded-2xl p-4 space-y-3 ${r.theme?`theme-${r.theme}`:''} ${frameClass(r.frame_style)} ${vip&&!r.frame_style?'border-amber-400 shadow-[0_0_20px_rgba(251,191,36,.35)]':''}`}>
           {r.cover_url&&<img src={r.cover_url} className="w-full h-28 object-cover rounded-xl"/>}
           <div className="flex justify-between text-xs"><span className="text-cyan-300">{r.language} · {r.level}</span>

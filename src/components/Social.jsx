@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {X,Heart,MessageCircle,Send,ArrowLeft,UserPlus,UserCheck} from 'lucide-react'
-import {supabase,vipActive,vipOrUltra,ultraActive,fxClass} from '../lib/supabase'
+import {supabase,vipActive,vipOrUltra,ultraActive,fxClass,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
 
 // Painel social: seguir pessoas, curtir perfis e conversar no privado (DM).
@@ -22,12 +22,12 @@ export default function Social({me,online,onClose}){
       if(l.liker_id===me.id)mine.add(l.profile_id)})
     setLikes(counts);setMyLikes(mine)
     const ids=[...new Set([...f,...s].map(x=>x.id))]
-    if(ids.length){const {data}=await supabase.from('room_participants').select('user_id,rooms(topic)').in('user_id',ids)
-      setWhere(Object.fromEntries((data||[]).map(r=>[r.user_id,r.rooms?.topic])))}}
+    if(ids.length){const {data}=await supabase.from('room_participants').select('user_id,last_seen,rooms(topic)').in('user_id',ids)
+      setWhere(Object.fromEntries((data||[]).filter(freshParticipant).map(r=>[r.user_id,r.rooms?.topic])))}}
   useEffect(()=>{load();const c=supabase.channel('soc')
     .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},load)
     .on('postgres_changes',{event:'*',schema:'public',table:'profile_likes'},load)
-    .on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},load)
+    .on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},p=>{if(p.eventType!=='UPDATE')load()})
     .subscribe();return()=>supabase.removeChannel(c)},[])
   const isF=id=>fol.some(x=>x.id===id)
   const follow=id=>supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(load)

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX} from 'lucide-react'
-import {supabase,EMOJIS,vipActive,vipOrUltra,ultraActive,fxClass,frameClass} from '../lib/supabase'
+import {supabase,EMOJIS,vipActive,vipOrUltra,ultraActive,fxClass,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
 
 function Tile({p,stream,self,speaking,camOff,tag}){
@@ -17,7 +17,7 @@ export default function Room({room,me,onLeave}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
-  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef()
+  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false)
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role)
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content,system:true})
@@ -29,12 +29,12 @@ export default function Room({room,me,onLeave}){
   const addStream=(id,s)=>{setStreams(o=>{if(o[id]===s)return o;return {...o,[id]:s}});if(!R.current.det?.[id]){(R.current.det??={})[id]=1;detect(id,s)}}
 
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').eq('room_id',room.id).order('joined_at')
-    const list=data||[];setPeople(list)
-    if(list.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current)onLeave()}
+    const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));setPeople(list)
+    if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)onLeave()}
 
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
-      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},loadPeople)
+      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>setMsgs(m=>[...m,p.new]))
       .on('broadcast',{event:'mute'},({payload})=>{if(payload.target===me.id){c.local?.getAudioTracks().forEach(t=>t.enabled=false);setMic(false)}})
       .on('broadcast',{event:'cam'},({payload})=>setCamOff(o=>({...o,[payload.peer]:!payload.on})))
@@ -51,16 +51,28 @@ export default function Room({room,me,onLeave}){
       peer.on('call',call=>{call.answer(c.local);handle(call)})
       peer.on('error',e=>setErr('Erro de conexão: '+e.type))
       peer.on('open',async()=>{
-        await supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member'})
-        const {data}=await supabase.from('room_participants').select('peer_id').eq('room_id',room.id).neq('user_id',me.id)
-        data?.forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))
+        await supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
+        const {data}=await supabase.from('room_participants').select('peer_id,last_seen').eq('room_id',room.id).neq('user_id',me.id)
+        data?.filter(freshParticipant).forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))
         await loadPeople();say(`${me.display_name} entrou na sala`)})
     })()
-    const bye=()=>supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
-    window.addEventListener('pagehide',bye)
-    return()=>{dead=true;window.removeEventListener('pagehide',bye)
-      say(`${me.display_name} saiu da sala`)
-      bye() // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
+    supabase.auth.getSession().then(({data})=>tokenRef.current=data.session?.access_token||null)
+    const beat=()=>{if(!leftRef.current)supabase.from('room_participants')
+      .update({last_seen:new Date().toISOString()}).eq('room_id',room.id).eq('user_id',me.id).then(()=>{})}
+    const hb=setInterval(()=>{beat();loadPeople()},15000) // heartbeat + expira fantasmas na tela
+    const bye=()=>{if(leftRef.current)return;leftRef.current=true
+      deleteParticipantKeepalive(room.id,me.id,tokenRef.current)}
+    const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople()}}
+    const onShow=e=>{if(e.persisted&&leftRef.current){leftRef.current=false // voltou do bfcache: entra de novo
+      supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
+        role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()}).then(loadPeople)}}
+    window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
+    window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
+    return()=>{dead=true;clearInterval(hb)
+      window.removeEventListener('pagehide',bye);window.removeEventListener('beforeunload',bye)
+      window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
+      if(!leftRef.current){say(`${me.display_name} saiu da sala`);bye()}
+      // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
       c.stops.forEach(f=>f());c.peer?.destroy();c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
@@ -74,6 +86,10 @@ export default function Room({room,me,onLeave}){
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
   const send=async()=>{const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
     await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content:t})}
+  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true
+    say(`${me.display_name} saiu da sala`)
+    await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
+    onLeave()}
   const kick=p=>supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',p.user_id)
   const promote=p=>supabase.from('room_participants').update({role:'coowner'}).eq('room_id',room.id).eq('user_id',p.user_id)
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
@@ -92,7 +108,7 @@ export default function Room({room,me,onLeave}){
         <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
         <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
         <button onClick={share} className={btn(true)}><MonitorUp/></button>
-        <button onClick={onLeave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
+        <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
     <div className="lg:w-96 h-72 lg:h-auto glass flex flex-col p-3 min-h-0">
       <div className="flex-1 overflow-auto space-y-2 text-sm">{msgs.map(m=>m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
         :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
