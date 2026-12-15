@@ -33,8 +33,8 @@ export default function App(){
   useEffect(()=>{if(!me)return
     const ch=supabase.channel('online',{config:{presence:{key:me.id}}})
     ch.on('presence',{event:'sync'},()=>setOnline(Object.values(ch.presenceState()).map(a=>a[0])))
-      .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,display_name:me.display_name,avatar_url:me.avatar_url,is_vip:vipActive(me),vip_until:me.vip_until,ultra_until:me.ultra_until,is_admin:!!me.is_admin,nick_effect:me.nick_effect})})
-    return()=>supabase.removeChannel(ch)},[me?.id,me?.display_name,me?.avatar_url,me?.is_vip,me?.vip_until,me?.ultra_until,me?.is_admin,me?.nick_effect])
+      .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,display_name:me.display_name,avatar_url:me.avatar_url,is_vip:vipActive(me),vip_until:me.vip_until,ultra_until:me.ultra_until,is_admin:!!me.is_admin,nick_effect:me.nick_effect,nick_effect_until:me.nick_effect_until})})
+    return()=>supabase.removeChannel(ch)},[me?.id,me?.display_name,me?.avatar_url,me?.is_vip,me?.vip_until,me?.ultra_until,me?.is_admin,me?.nick_effect,me?.nick_effect_until])
   // Visitante: escuta a presença p/ ver quantos estão online, sem se anunciar.
   useEffect(()=>{if(!isGuest)return
     const ch=supabase.channel('online',{config:{presence:{key:'visitante-'+Math.random().toString(36).slice(2,8)}}})
@@ -83,7 +83,7 @@ export default function App(){
   useEffect(()=>{if(!toast)return
     const t=setTimeout(()=>setToast(null),3800);return()=>clearTimeout(t)},[toast])
   const toastEl=toast&&<div className="coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)]">{toast}</div>
-  const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet()}}/>
+  const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}/>
   const unreadTotal=Object.values(unread).reduce((a,b)=>a+b,0)
   const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
   const badge=unreadTotal>0&&<span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center animate-pulse">{unreadTotal>99?'99+':unreadTotal}</span>
