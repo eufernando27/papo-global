@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {X,Wallet as WalletIcon,Check} from 'lucide-react'
 import {supabase} from '../lib/supabase'
-import {MISSIONS,EARN_RULES,claimMission,reasonLabel,COIN_PACKS,buyCoins,
+import {MISSIONS,EARN_RULES,claimMission,reasonLabel,COIN_PACKS,buyCoins,buyWithStripe,
   WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal}
   from '../lib/coins'
 
@@ -54,8 +54,10 @@ export default function Wallet({me,onClose}){
     }
   }
 
+  const [payMethod,setPayMethod]=useState('mp') // 'mp' (Pix) | 'stripe' (internacional)
   const buy=async plan=>{if(busy)return;setBusy(plan);setWdErr('')
-    try{await buyCoins(plan)}catch(e){setBusy('');setWdErr(e.message)}}
+    try{await (payMethod==='stripe'?buyWithStripe:buyCoins)(plan)}
+    catch(e){setBusy('');setWdErr(e.message)}}
 
   // Anti-chargeback: só o diamante maturado (+7 dias do presente) saca agora.
   const cashable=w?.diamonds_matured??w?.diamonds_cashable??0
@@ -148,6 +150,14 @@ export default function Wallet({me,onClose}){
         <section className="space-y-2">
           <h3 className="font-bold">💳 Comprar moedas</h3>
           <div className="flex gap-2">
+            <button onClick={()=>setPayMethod('mp')}
+              className={`flex-1 rounded-xl border px-2 py-2 text-xs font-bold ${payMethod==='mp'?'border-cyan-400 bg-cyan-400/10':'border-white/10 bg-white/5 text-gray-400'}`}>
+              🇧🇷 Pix / cartão (Mercado Pago)</button>
+            <button onClick={()=>setPayMethod('stripe')}
+              className={`flex-1 rounded-xl border px-2 py-2 text-xs font-bold ${payMethod==='stripe'?'border-violet-400 bg-violet-400/10':'border-white/10 bg-white/5 text-gray-400'}`}>
+              💳 Cartão internacional (Stripe)</button>
+          </div>
+          <div className="flex gap-2">
             {COIN_PACKS.map(p=><button key={p.plan} onClick={()=>buy(p.plan)}
               disabled={!!busy}
               className="flex-1 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3 text-center hover:border-amber-300 disabled:opacity-50">
@@ -158,8 +168,10 @@ export default function Wallet({me,onClose}){
               <div className="text-[10px] text-gray-500">{p.per}</div>
             </button>)}
           </div>
-          <p className="text-xs text-gray-500">Pagamento via Mercado Pago (Pix ou
-            cartão). As moedas caem na carteira automaticamente após a aprovação.
+          <p className="text-xs text-gray-500">{payMethod==='stripe'
+            ?'Pagamento via Stripe: cartão de qualquer país, Apple Pay e Google Pay (valor convertido na tela do Stripe).'
+            :'Pagamento via Mercado Pago (Pix ou cartão).'}
+            {' '}As moedas caem na carteira automaticamente após a aprovação.
             Moedas compradas são gastas primeiro ao presentear — e são elas que
             geram diamantes sacáveis para quem recebe. 🎁</p>
         </section>

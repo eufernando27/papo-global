@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
 import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
 import {compressAvatar,compressCover} from '../lib/image'
+import {buyWithStripe} from '../lib/coins'
 import Avatar from './Avatar'
 const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-auto">
   <div className="flex justify-between items-center"><h2 className="text-xl font-bold">{title}</h2><button onClick={onClose}><X/></button></div>{children}</div></div>
@@ -49,11 +50,13 @@ const ULTRA_PERKS=['Tudo do Café VIP','💎 Selo Ultra exclusivo','🎥 Fazer l
 
 export function Coffee({me,onClose}){
   const vip=vipOrUltra(me),ultra=ultraActive(me),forever=isPermanent(me.vip_until)&&isPermanent(me.ultra_until)
-  const [plan,setPlan]=useState(ultra?'ultra':'vip'),[busy,setBusy]=useState(false),[err,setErr]=useState('')
-  const buy=async()=>{if(busy)return;setBusy(true);setErr('')
+  const [plan,setPlan]=useState(ultra?'ultra':'vip'),[busy,setBusy]=useState(''),[err,setErr]=useState('')
+  const buy=async()=>{if(busy)return;setBusy('mp');setErr('')
     const {data,error}=await supabase.functions.invoke('create-checkout',{body:{plan}})
-    if(error||!data?.init_point){setBusy(false);return setErr('Não consegui abrir o pagamento. Tente de novo em instantes.')}
+    if(error||!data?.init_point){setBusy('');return setErr('Não consegui abrir o pagamento. Tente de novo em instantes.')}
     window.location.href=data.init_point}
+  const buyStripe=async()=>{if(busy)return;setBusy('stripe');setErr('')
+    try{await buyWithStripe(plan)}catch(e){setBusy('');setErr(e.message)}}
   const card=on=>`flex-1 rounded-2xl border p-3 text-left space-y-1 ${on?'border-fuchsia-400 bg-fuchsia-400/10':'border-white/10 bg-white/5'}`
   return <Shell title="☕ Café VIP / 💎 Ultra" onClose={onClose}>
     <p className="text-gray-300 text-sm">Apoie o projeto e desbloqueie por <b>30 dias</b>:</p>
@@ -73,12 +76,16 @@ export function Coffee({me,onClose}){
       :ultra
       ?<p className="text-fuchsia-200 text-center text-sm">Você já é Ultra 💎{me.ultra_until&&` Válido ${expiryText(me.ultra_until)}.`}</p>
       :vip&&<p className="text-amber-300 text-center text-sm">Você já é VIP 🎉{me.vip_until&&` Válido ${expiryText(me.vip_until)}.`}</p>}
-    {!forever&&<><button onClick={buy} disabled={busy} className={`${plan==='ultra'?'ultra':'gold'} w-full rounded-xl py-3 font-bold disabled:opacity-40`}>
-      {busy?'Redirecionando ao Mercado Pago...'
+    {!forever&&<><button onClick={buy} disabled={!!busy} className={`${plan==='ultra'?'ultra':'gold'} w-full rounded-xl py-3 font-bold disabled:opacity-40`}>
+      {busy==='mp'?'Redirecionando ao Mercado Pago...'
         :plan==='ultra'?(ultra?'Renovar Ultra +30 dias — R$ 49,90':'Virar Ultra — R$ 49,90')
         :(vip?'Renovar VIP +30 dias — R$ 19,90':'Comprar Café VIP — R$ 19,90')}</button>
+    <button onClick={buyStripe} disabled={!!busy}
+      className="w-full rounded-xl py-3 font-bold border border-violet-400/50 bg-violet-400/10 hover:bg-violet-400/20 disabled:opacity-40">
+      {busy==='stripe'?'Redirecionando ao Stripe...'
+        :`💳 Cartão internacional (Stripe) — ${plan==='ultra'?'R$ 49,90':'R$ 19,90'}`}</button>
     {err&&<p className="text-sm text-red-300 text-center">{err}</p>}
-    <p className="text-xs text-gray-500 text-center">Pagamento via Mercado Pago (Pix ou cartão). Ativação automática após a aprovação.</p></>}</Shell>
+    <p className="text-xs text-gray-500 text-center">🇧🇷 Brasil: Mercado Pago (Pix ou cartão). 🌎 Exterior: Stripe (cartão internacional, Apple Pay, Google Pay). Ativação automática após a aprovação.</p></>}</Shell>
 }
 
 export function Profile({me,onClose,onDone,openCoffee,openClub}){
