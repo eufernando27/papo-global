@@ -16,3 +16,17 @@ export const frameClass=f=>f?`frame-${f}`:''
 export const sha256=async s=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 // Curtidas necessárias p/ conta grátis trocar a foto (regra também no banco)
 export const LIKE_GOAL=20
+
+// Presença na sala: heartbeat a cada 15s; sem sinal há +45s = já saiu
+// (fechou a aba/app sem avisar) e não conta na lista nem segura a sala.
+export const STALE_MS=45000
+export const freshParticipant=p=>!p?.last_seen||Date.now()-new Date(p.last_seen).getTime()<STALE_MS
+// Plano permanente (dono): vencimento em ano >2100 = "para sempre"
+export const isPermanent=d=>!!d&&new Date(d).getFullYear()>2100
+export const expiryText=d=>isPermanent(d)?'para sempre ♾️':d?`até ${new Date(d).toLocaleDateString('pt-BR')}`:''
+// Saída da sala que sobrevive ao fechamento da aba: DELETE via REST com
+// keepalive (o supabase-js comum é cancelado no pagehide/beforeunload).
+export const deleteParticipantKeepalive=(roomId,userId,token)=>{
+  try{fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/room_participants?room_id=eq.${roomId}&user_id=eq.${userId}`,
+    {method:'DELETE',keepalive:true,headers:{apikey:import.meta.env.VITE_SUPABASE_ANON_KEY,
+      Authorization:`Bearer ${token||import.meta.env.VITE_SUPABASE_ANON_KEY}`}}).catch(()=>{})}catch{}}
