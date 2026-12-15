@@ -3,17 +3,26 @@ import {X,Megaphone,Users,Trash2} from 'lucide-react'
 import {supabase,vipActive,ultraActive,fxClass} from '../lib/supabase'
 import Avatar from './Avatar'
 
-// Faixa do grito na home: mostra o grito ativo mais recente, ao vivo via Realtime.
+// Faixa dos gritos na home: os gritos ativos aparecem um por vez,
+// trocando a cada 4 segundos, ao vivo via Realtime.
 export function ShoutBanner(){
-  const [shout,setShout]=useState(null)
+  const [shouts,setShouts]=useState([]),[idx,setIdx]=useState(0)
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*').eq('active',true)
-    .order('created_at',{ascending:false}).limit(1);setShout(data?.[0]||null)}
+    .order('created_at',{ascending:true});setShouts(data||[])}
   useEffect(()=>{load();const c=supabase.channel('shouts')
     .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load).subscribe()
     return()=>supabase.removeChannel(c)},[])
-  if(!shout)return null
+  useEffect(()=>{if(shouts.length<2)return
+    const iv=setInterval(()=>setIdx(i=>(i+1)%shouts.length),4000)
+    return()=>clearInterval(iv)},[shouts.length])
+  if(!shouts.length)return null
+  const shout=shouts[idx%shouts.length]
   return <div className="px-4 pt-4 max-w-6xl mx-auto"><div className="shout"><div className="shout-inner">
-    <span className="shout-text">📣 {shout.message}</span></div></div></div>
+    <span key={shout.id} className="shout-text shout-in">📣 {shout.message}</span>
+    {shouts.length>1&&<div className="shout-dots">
+      {shouts.map((s,i)=><span key={s.id} className={`shout-dot ${i===idx%shouts.length?'on':''}`}/>)}
+    </div>}
+  </div></div></div>
 }
 
 // Painel do dono: quem está online agora + postar/desativar o grito.
@@ -21,13 +30,12 @@ export function ShoutBanner(){
 export function AdminPanel({me,online,onClose}){
   const [msg,setMsg]=useState(''),[history,setHistory]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('')
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*')
-    .order('created_at',{ascending:false}).limit(10);setHistory(data||[])}
+    .order('created_at',{ascending:false}).limit(20);setHistory(data||[])}
   useEffect(()=>{load();const c=supabase.channel('admin-shouts')
     .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load).subscribe()
     return()=>supabase.removeChannel(c)},[])
   const post=async()=>{const t=msg.trim();if(!t||busy)return;setBusy(true);setErr('')
-    // desativa os anteriores e publica o novo como o grito ativo
-    await supabase.from('site_shouts').update({active:false}).eq('active',true)
+    // entra na rotação: os gritos ativos aparecem um por vez, a cada 4s
     const {error}=await supabase.from('site_shouts').insert({message:t,author_id:me.id,active:true})
     setBusy(false);if(error)return setErr(error.message);setMsg('');load()}
   const toggle=async s=>{await supabase.from('site_shouts').update({active:!s.active}).eq('id',s.id);load()}
@@ -52,7 +60,8 @@ export function AdminPanel({me,online,onClose}){
         </div>
       </div>
       <div className="rounded-2xl border border-fuchsia-400/30 p-4 space-y-3">
-        <p className="font-bold flex items-center gap-2"><Megaphone size={18} className="text-fuchsia-300"/>Grito na home</p>
+        <p className="font-bold flex items-center gap-2"><Megaphone size={18} className="text-fuchsia-300"/>Gritos na home</p>
+        <p className="text-xs text-gray-400">Os gritos ativos aparecem um por vez na home, trocando a cada 4 segundos. Desative ou apague os que não quiser mais na rotação.</p>
         <input className={inp} placeholder='Ex: Hoje tem live do Dono amigos 🎥' value={msg}
           onChange={e=>setMsg(e.target.value)} maxLength={200}
           onKeyDown={e=>e.key==='Enter'&&post()}/>

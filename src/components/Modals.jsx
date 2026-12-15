@@ -1,6 +1,6 @@
-import {useState} from 'react'
-import {X,Star,Lock,Radio} from 'lucide-react'
-import {supabase,LANGS,LEVELS,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256} from '../lib/supabase'
+import {useEffect,useState} from 'react'
+import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
+import {supabase,LANGS,LEVELS,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL} from '../lib/supabase'
 import Avatar from './Avatar'
 const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-auto">
   <div className="flex justify-between items-center"><h2 className="text-xl font-bold">{title}</h2><button onClick={onClose}><X/></button></div>{children}</div></div>
@@ -34,7 +34,7 @@ export function CreateRoom({me,onClose,onCreated}){
     <button onClick={go} disabled={busy} className="neon w-full rounded-xl py-3 font-bold disabled:opacity-40">{busy?'Criando...':'Criar e entrar'}</button></Shell>
 }
 
-const VIP_PERKS=['Selo VIP ★','Efeitos no nick (glitter, rainbow, neon, ouro, fogo)','Trocar nome e foto de perfil','Moldura dourada no avatar e no chat','Sua sala fixada no topo do lobby','Sala privada com senha','Salas com até 30 pessoas','Foto de capa, tema e moldura animada da sala']
+const VIP_PERKS=['Selo VIP ★','Efeitos no nick (glitter, rainbow, neon, ouro, fogo)','Trocar nome e foto de perfil (grátis só aos 20 ❤️)','Moldura dourada no avatar e no chat','Sua sala fixada no topo do lobby','Sala privada com senha','Salas com até 30 pessoas','Foto de capa, tema e moldura animada da sala']
 const ULTRA_PERKS=['Tudo do Café VIP','💎 Selo Ultra exclusivo','🎥 Fazer lives no Club (só Ultra transmite)','Painel de live no seu perfil','Chat ao vivo com seus espectadores']
 
 export function Coffee({me,onClose}){
@@ -72,21 +72,42 @@ export function Coffee({me,onClose}){
 export function Profile({me,onClose,onDone,openCoffee,openClub}){
   const vip=vipOrUltra(me),ultra=ultraActive(me)
   const [name,setName]=useState(me.display_name),[effect,setEffect]=useState(me.nick_effect||''),[busy,setBusy]=useState(false)
+  const [likes,setLikes]=useState(null),[fans,setFans]=useState(0),[following,setFollowing]=useState(0)
+  useEffect(()=>{(async()=>{
+    const l=await supabase.from('profile_likes').select('*',{count:'exact',head:true}).eq('profile_id',me.id)
+    const f=await supabase.from('friendships').select('*',{count:'exact',head:true}).eq('followed_id',me.id)
+    const g=await supabase.from('friendships').select('*',{count:'exact',head:true}).eq('follower_id',me.id)
+    setLikes(l.count||0);setFans(f.count||0);setFollowing(g.count||0)})()},[])
+  const canPhoto=vip||(likes||0)>=LIKE_GOAL
   const save=async()=>{const {error}=await supabase.from('profiles').update({display_name:name,nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}
   const up=async e=>{const f=e.target.files[0];if(!f)return;setBusy(true)
     const path=`${me.id}/${Date.now()}`;const {error}=await supabase.storage.from('avatars').upload(path,f,{upsert:true})
-    if(!error){const {data}=supabase.storage.from('avatars').getPublicUrl(path);await supabase.from('profiles').update({avatar_url:data.publicUrl}).eq('id',me.id);await onDone()}else alert(error.message);setBusy(false)}
+    if(!error){const {data}=supabase.storage.from('avatars').getPublicUrl(path)
+      const {error:e2}=await supabase.from('profiles').update({avatar_url:data.publicUrl}).eq('id',me.id)
+      if(e2)alert(e2.message);else await onDone()}else alert(error.message);setBusy(false)}
   return <Shell title="Meu perfil" onClose={onClose}>
     <div className="flex justify-center"><Avatar p={me} size={88}/></div>
     {ultra&&<p className="text-center text-fuchsia-200 text-sm font-bold">💎 Membro Ultra{me.ultra_until&&` até ${new Date(me.ultra_until).toLocaleDateString('pt-BR')}`}</p>}
+    <p className="text-center text-sm text-gray-300 flex items-center justify-center gap-3">
+      <span className="flex items-center gap-1"><Heart size={14} className="text-pink-400" fill="currentColor"/><b>{likes??'…'}</b> curtidas</span>
+      <span className="flex items-center gap-1"><Users size={14} className="text-cyan-300"/><b>{fans}</b> seguidores</span>
+      <span><b>{following}</b> seguindo</span></p>
+    {canPhoto
+      ?<label className="block text-center text-sm text-cyan-300 cursor-pointer">{busy?'Enviando...':'📷 Trocar foto'}<input type="file" accept="image/*" hidden onChange={up}/></label>
+      :<div className="space-y-1.5">
+        <p className="text-center text-sm text-gray-300">📷 <b>{likes??0}/{LIKE_GOAL} curtidas</b> para trocar a foto</p>
+        <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="h-full rounded-full bg-gradient-to-r from-pink-500 to-fuchsia-400 transition-all"
+            style={{width:`${Math.min(100,((likes||0)/LIKE_GOAL)*100)}%`}}/></div>
+        <p className="text-center text-xs text-gray-500">Peça curtidas no seu perfil — ou libere na hora com o Café VIP ☕</p>
+      </div>}
     {vip?<>
-      <label className="block text-center text-sm text-cyan-300 cursor-pointer">{busy?'Enviando...':'Trocar foto'}<input type="file" accept="image/*" hidden onChange={up}/></label>
       <input className={inp} value={name} onChange={e=>setName(e.target.value)} maxLength={30}/>
       <label className="block text-sm text-gray-400">Efeito no nick
         <select className={inp} value={effect} onChange={e=>setEffect(e.target.value)}>{EFFECTS.map(f=><option key={f.id} value={f.id} className="text-black">{f.label}</option>)}</select></label>
       <p className="text-center text-lg font-bold"><span className={fxClass(effect)}>{name||me.display_name}</span>{ultra?<span className="text-fuchsia-300"> 💎</span>:<span className="text-amber-400"> ★</span>}</p>
       <button onClick={save} className="neon w-full rounded-xl py-3 font-bold">Salvar</button></>
-    :<><p className="text-center text-gray-300">{me.display_name}</p><p className="text-sm text-gray-400 text-center">Nome, foto e efeitos no nick são exclusivos do Café VIP.</p>
+    :<><p className="text-center text-gray-300">{me.display_name}</p><p className="text-sm text-gray-400 text-center">Nome e efeitos no nick são exclusivos do Café VIP.</p>
       <button onClick={()=>{onClose();openCoffee()}} className="gold w-full rounded-xl py-3 font-bold">☕ Desbloquear com Café — R$ 19,90</button></>}
     <div className="rounded-2xl border border-fuchsia-400/30 p-3 space-y-2">
       <p className="text-sm font-bold flex items-center gap-2"><Radio size={16} className="text-fuchsia-300"/>Minhas lives (Club)</p>
