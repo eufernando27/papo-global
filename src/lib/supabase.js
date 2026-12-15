@@ -14,3 +14,5 @@ export const FRAMES=[{id:'',label:'Nenhuma'},{id:'neon',label:'Neon pulsante �
 export const fxClass=e=>e?`fx-${e}`:''
 export const frameClass=f=>f?`frame-${f}`:''
 export const sha256=async s=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+// Curtidas necessárias p/ conta grátis trocar a foto (regra também no banco)
+export const LIKE_GOAL=20
