@@ -15,6 +15,7 @@ import {CreateRoom,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
 import Shop from './components/Shop'
 import TermsGate from './components/TermsGate'
+import Footer from './components/Footer'
 
 export default function App(){
   const [session,setSession]=useState(undefined),[me,setMe]=useState(null),[room,setRoom]=useState(null),[modal,setModal]=useState(null),[social,setSocial]=useState(false),[online,setOnline]=useState([]),[view,setView]=useState('lobby'),[unread,setUnread]=useState({}),[mudo,setMudo]=useState(somMudo())
@@ -177,6 +178,7 @@ export default function App(){
       :view==='shop'
       ?<Shop me={me} onRequireAuth={requireAuth} focus={shopFocus} onProfileChanged={loadMe}/>
       :<Lobby me={me} onJoin={switchRoom} onRequireAuth={requireAuth} onProfile={openProfile}/>}
+    <Footer/>
     {modalsEl}
     {promptAuth&&<div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={()=>setPromptAuth(false)}>
       <div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-sm space-y-4 text-center" onClick={e=>e.stopPropagation()}>
