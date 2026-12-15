@@ -24,13 +24,15 @@ export const WITHDRAW_STATUS={
   paid:{label:'💰 Pago via Pix',cls:'text-emerald-300'},
 }
 
-// Comprar pacote: mesmo checkout Mercado Pago do VIP/Ultra.
+// Comprar via Mercado Pago (Pix/cartão): vale p/ VIP, Ultra e pacotes
+// de moedas — o preço de verdade mora no create-checkout.
 export const buyCoins=async plan=>{
   const {data,error}=await supabase.functions.invoke('create-checkout',{body:{plan}})
   if(error||!data?.init_point)
     throw new Error('Não consegui abrir o pagamento. Tente de novo em instantes.')
   window.location.href=data.init_point
 }
+export const buyWithMP=buyCoins
 
 // Pagamento internacional (Stripe): cartão de qualquer país, Apple Pay e
 // Google Pay. Vale p/ VIP/Ultra e pacotes de moedas (mesmos planos).
