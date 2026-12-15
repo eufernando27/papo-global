@@ -112,12 +112,17 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       .order('created_at',{ascending:false});setBans(data||[])}
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));peopleRef.current=list;setPeople(list)
-    // Sino quando outra pessoa entra (não eu, não na lista inicial):
-    // compara com quem já estava na sala na carga anterior.
+    // Sino quando outra pessoa entra e som de desligar quando outra
+    // pessoa sai (não eu, não na lista inicial): compara com quem já
+    // estava na sala na carga anterior. Quem fica ouve os dois.
     if(knownRef.current===null)knownRef.current=new Set(list.map(p=>p.user_id))
-    else{const novos=list.filter(p=>p.user_id!==me.id&&!knownRef.current.has(p.user_id))
-      knownRef.current=new Set(list.map(p=>p.user_id))
-      if(novos.length&&joined.current&&!leftRef.current)somAlguemEntrou()}
+    else{const ids=new Set(list.map(p=>p.user_id))
+      const novos=list.filter(p=>p.user_id!==me.id&&!knownRef.current.has(p.user_id))
+      const sairam=[...knownRef.current].filter(id=>id!==me.id&&!ids.has(id))
+      knownRef.current=ids
+      if(joined.current&&!leftRef.current){
+        if(novos.length)somAlguemEntrou()
+        else if(sairam.length)somSairSala()}}
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
   // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);

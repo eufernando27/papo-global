@@ -39,6 +39,9 @@ function Stage({me,live,hosting,onExit}){
       // (carência inicial p/ não tocar por quem já estava assistindo).
       .on('presence',{event:'join'},({key})=>{
         if(hosting&&key!==me.id&&Date.now()-c.presenceDesde>3000)somAlguemEntrou()})
+      // Host ouve o som de desligar quando um espectador sai da live.
+      .on('presence',{event:'leave'},({key})=>{
+        if(hosting&&key!==me.id&&Date.now()-c.presenceDesde>3000)somSairSala()})
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
       .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
