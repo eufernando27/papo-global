@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {resilientPeer} from '../lib/peer'
-import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2} from 'lucide-react'
+import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2,LayoutGrid,List,CircleDot,Maximize2,Check} from 'lucide-react'
 import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,nickFx,effectActive,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
@@ -10,23 +10,66 @@ import {GiftPicker,GiftOverlay} from './Gifts'
 import {claimMission} from '../lib/coins'
 import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
-function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching}){
+// Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
+// quadradinhos (grade que cabe todo mundo), vertical (lista), bolinhas
+// (avatares redondos compactos) e destaque (quem fala grande + faixa).
+const LAYOUTS=[
+  {id:'grid',label:'Quadradinhos',desc:'Grade que cabe todo mundo',Icon:LayoutGrid},
+  {id:'list',label:'Vertical',desc:'Lista um embaixo do outro',Icon:List},
+  {id:'bubbles',label:'Bolinhas',desc:'Rostos redondos compactos',Icon:CircleDot},
+  {id:'spotlight',label:'Destaque',desc:'Quem fala grande',Icon:Maximize2},
+]
+const savedLayout=()=>{try{const v=localStorage.getItem('pg-room-layout')
+  return LAYOUTS.some(l=>l.id===v)?v:'grid'}catch{return 'grid'}}
+
+function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,variant='grid',avatarSize=72}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
   const hasVid=stream?.getVideoTracks().length>0&&!camOff
   // Foto/avatar (e o vídeo, quando a câmera está ligada) abre o mesmo
   // ProfileView da barra de amigos. Ações rápidas (seguir, presente,
-  // mutar, promover, kick/ban) ficam nos botõezinhos da barra do nome,
-  // fora da área clicável da foto — moderação não se perde.
+  // mutar, promover, kick/ban) ficam nos botõezinhos fora da área
+  // clicável da foto — moderação não se perde em nenhum layout.
   const open=()=>onProfile?.({id:p.user_id,...p?.profiles})
   const label=self?'Ver meu perfil':`Ver perfil de ${p?.profiles?.display_name||''}`
-  return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${ultraActive(p?.profiles)?'border-fuchsia-400':vipActive(p?.profiles)?'border-amber-400':''}`}>
+  const badges=<>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400 shrink-0"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300 shrink-0"/>}</>
+  const nameBtn=(cls='')=><button onClick={open} title="Ver perfil" className={`truncate ${nickFx(p?.profiles)} ${cls}`}>{p?.profiles?.display_name}</button>
+  const frame=speaking?'ring-4 ring-emerald-400':ultraActive(p?.profiles)?'border border-fuchsia-400':vipActive(p?.profiles)?'border border-amber-400':''
+
+  if(variant==='bubbles')return <div className="w-[88px] flex flex-col items-center text-center gap-1">
+    <button type="button" onClick={open} title={label} aria-label={label}
+      className={`relative w-[72px] h-[72px] rounded-full overflow-hidden shrink-0 cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300 ${speaking?'ring-4 ring-emerald-400':''}`}>
+      <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
+      {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
+    </button>
+    <div className="flex items-center justify-center gap-0.5 max-w-full text-xs">{nameBtn()}{badges}</div>
+    <WatchChip p={p} compact watching={watching} onWatch={onWatch}/>
+    {tag&&<div className="flex justify-center flex-wrap">{tag}</div>}
+  </div>
+
+  if(variant==='list')return <div className={`glass rounded-2xl p-2 flex items-center gap-3 min-h-[76px] ${frame}`}>
+    <button type="button" onClick={open} title={label} aria-label={label}
+      className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 cursor-pointer transition hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-cyan-300 bg-black/30 flex items-center justify-center">
+      <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
+      {!hasVid&&<Avatar p={p?.profiles} size={52} speaking={speaking}/>}
+    </button>
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-1 text-sm">{nameBtn('font-semibold')}{badges}
+        {self&&<span className="text-[11px] text-gray-400">(você)</span>}</div>
+      <div className="mt-1"><WatchChip p={p} compact watching={watching} onWatch={onWatch}/></div>
+    </div>
+    {tag&&<div className="flex items-center flex-wrap justify-end shrink-0">{tag}</div>}
+  </div>
+
+  // grid (quadradinhos), spot (destaque) e strip (faixa do destaque):
+  // o tile preenche a célula — a grade dimensiona p/ caber todo mundo.
+  return <div className={`relative w-full h-full min-h-0 rounded-2xl overflow-hidden glass flex items-center justify-center ${frame}`}>
     <video ref={r} autoPlay playsInline muted={self} onClick={open} title={label}
       className={`absolute inset-0 w-full h-full object-cover cursor-pointer ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<button type="button" onClick={open} title={label} aria-label={label}
       className="rounded-full cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300">
-      <Avatar p={p?.profiles} size={72} speaking={speaking}/></button>}
+      <Avatar p={p?.profiles} size={avatarSize} speaking={speaking}/></button>}
     <WatchChip p={p} watching={watching} onWatch={onWatch}/>
-    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={open} title="Ver perfil" className={nickFx(p?.profiles)}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
+    <div className="absolute bottom-1 left-1.5 max-w-[calc(100%-12px)] text-xs bg-black/60 rounded px-2 py-0.5 flex flex-wrap gap-x-1 gap-y-0.5 items-center">{nameBtn('max-w-[130px]')}{badges}{tag}</div></div>
 }
 
 export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef}){
@@ -34,6 +77,15 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [giftTo,setGiftTo]=useState(null),[giftFx,setGiftFx]=useState(null) // null | 'choose' | pessoa
   const [watchId,setWatchId]=useState(null),[ytOpen,setYtOpen]=useState(false)
+  const [layout,setLayout]=useState(savedLayout),[layoutOpen,setLayoutOpen]=useState(false)
+  const [lastSpeaker,setLastSpeaker]=useState(null)
+  const pickLayout=id=>{setLayout(id);setLayoutOpen(false)
+    try{localStorage.setItem('pg-room-layout',id)}catch{}}
+  // Destaque: quem está falando agora (de preferência outra pessoa);
+  // quando ninguém fala, mantém o último que falou.
+  useEffect(()=>{const ids=people.filter(p=>speaking[p.peer_id]).map(p=>p.user_id)
+    const pick=ids.find(id=>id!==me.id)||ids[0]
+    if(pick&&pick!==lastSpeaker)setLastSpeaker(pick)},[speaking,people])
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState(''),[conn,setConn]=useState(null)
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([]),knownRef=useRef(null)
@@ -244,6 +296,29 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
   const mentions=s=>s.split(/(@\S+)/g).map((x,i)=>x.startsWith('@')?<span key={i} className="text-cyan-300 font-semibold">{x}</span>:x)
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
+  // Botõezinhos de cada pessoa (seguir/presente/moderação) — iguais em
+  // todos os layouts, só muda onde o Tile encaixa.
+  const personTag=p=>p.user_id!==me.id&&<span className="flex items-center gap-1 ml-0.5">
+    <FollowButton meId={me.id} userId={p.user_id} compact/>
+    <button title={`Enviar presente para ${p.profiles?.display_name||''} 🎁`} onClick={()=>setGiftTo({id:p.user_id,...p.profiles})}>🎁</button>
+    {canMod&&mediaType!=='text'&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>
+      {mine?.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}</>}
+    {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button>
+      <button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</span>
+  const tileFor=(p,variant,avatarSize)=><Tile key={p.user_id} p={p} stream={streams[p.peer_id]}
+    self={p.user_id===me.id} speaking={speaking[p.peer_id]}
+    camOff={mediaType==='audio'||mediaType==='text'||camOff[p.peer_id]}
+    onProfile={onProfile} watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}
+    variant={variant} avatarSize={avatarSize} tag={personTag(p)}/>
+  // Quadradinhos: colunas/linhas pela quantidade p/ caber todo mundo
+  // na tela sem rolar (2→2 col, 4→2, 6→3, 9→3, 12→4, 16→4, 20→5…).
+  const n=people.length
+  const cols=n<=1?1:n<=4?2:n<=9?3:n<=16?4:n<=25?5:6
+  const rows=Math.max(1,Math.ceil(n/cols))
+  const gridAvatar=n<=4?80:n<=9?60:n<=16?48:38
+  const featured=people.find(p=>p.user_id===lastSpeaker)
+    ||people.find(p=>p.role==='owner')||people[0]
+  const LayoutIcon=LAYOUTS.find(l=>l.id===layout)?.Icon||LayoutGrid
 
   return <div className={`h-full min-h-0 flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
     <div className="relative flex-1 flex flex-col p-3 min-h-0">
@@ -256,32 +331,37 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
       {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
-      {mediaType==='text'
-        ?<div className="flex-1 overflow-auto content-start">
-          <p className="text-sm text-gray-400 mb-3">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>
-          <div className="flex flex-wrap gap-2">
-            {people.map(p=><span key={p.user_id} className="glass rounded-full pl-1 pr-3 py-1 flex items-center gap-2 text-sm">
-              <button onClick={()=>onProfile?.({id:p.user_id,...p.profiles})}
-                title={p.user_id===me.id?'Ver meu perfil':`Ver perfil de ${p.profiles?.display_name||''}`}
-                className="flex items-center gap-2 cursor-pointer">
-                <Avatar p={p.profiles} size={28}/>
-                <span className={nickFx(p.profiles)}>{p.profiles?.display_name}</span>
-              </button>
-              {p.role==='owner'&&<Star size={13} className="text-amber-400"/>}
-              <WatchChip p={p} compact watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}/>
-              {p.user_id!==me.id&&<><FollowButton meId={me.id} userId={p.user_id} compact/>
-                <button title={`Enviar presente para ${p.profiles?.display_name||''} 🎁`}
-                  onClick={()=>setGiftTo({id:p.user_id,...p.profiles})}>🎁</button></>}
-              {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={14} className="text-amber-400"/></button>
-                <button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={14} className="text-red-400"/></button></>}
-            </span>)}
-          </div></div>
-        :<div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
-          {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
-            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]} onProfile={onProfile} watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}
-              tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/><button title={`Enviar presente para ${p.profiles?.display_name||''} 🎁`} onClick={()=>setGiftTo({id:p.user_id,...p.profiles})}>🎁</button>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
+      {mediaType==='text'&&<p className="text-sm text-gray-400 mb-2">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>}
+      {layout==='grid'&&<div className="flex-1 min-h-0 grid gap-2 sm:gap-3"
+        style={{gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gridTemplateRows:`repeat(${rows},minmax(0,1fr))`}}>
+        {people.map(p=>tileFor(p,'grid',gridAvatar))}
+      </div>}
+      {layout==='list'&&<div className="flex-1 min-h-0 overflow-auto space-y-2 pr-0.5">
+        {people.map(p=>tileFor(p,'list'))}
+      </div>}
+      {layout==='bubbles'&&<div className="flex-1 min-h-0 overflow-auto flex flex-wrap justify-center content-start gap-x-3 gap-y-4 p-1">
+        {people.map(p=>tileFor(p,'bubbles'))}
+      </div>}
+      {layout==='spotlight'&&featured&&<div className="flex-1 min-h-0 flex flex-col gap-2">
+        <div className="flex-1 min-h-0">{tileFor(featured,'spot',110)}</div>
+        {n>1&&<div className="shrink-0 flex gap-2 overflow-x-auto pb-1">
+          {people.filter(p=>p.user_id!==featured.user_id).map(p=>
+            <div key={p.user_id} className="w-32 sm:w-40 h-20 sm:h-24 shrink-0">{tileFor(p,'strip',44)}</div>)}
         </div>}
-      <div className="flex justify-center gap-3 pt-3">
+      </div>}
+      <div className="relative flex flex-wrap justify-center gap-2 sm:gap-3 pt-3">
+        {layoutOpen&&<div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 glass bg-[#0B0F19] rounded-2xl p-2 shadow-2xl w-60">
+          <p className="text-xs text-gray-400 px-2 pb-1.5">Forma de ver as pessoas</p>
+          {LAYOUTS.map(({id,label,desc,Icon})=><button key={id} onClick={()=>pickLayout(id)}
+            className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/10 ${layout===id?'bg-cyan-500/20 text-cyan-200':''}`}>
+            <Icon size={19} className="shrink-0"/>
+            <span className="flex-1 min-w-0"><span className="block text-sm font-semibold leading-tight">{label}</span>
+              <span className="block text-[11px] text-gray-400 leading-tight">{desc}</span></span>
+            {layout===id&&<Check size={16} className="text-cyan-300 shrink-0"/>}
+          </button>)}
+        </div>}
+        <button onClick={()=>setLayoutOpen(o=>!o)} title="Forma de ver as pessoas na sala"
+          className={`${btn(true)} ${layoutOpen?'ring-2 ring-cyan-300':''}`}><LayoutIcon/></button>
         {mediaType!=='text'&&<button onClick={toggleMic} title={mic?'Mutar microfone':'Ativar microfone'} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>}
         {(mediaType==='all'||mediaType==='video')&&<button onClick={toggleCam}
           title={mediaType==='video'?'Sala só de vídeo: câmera sempre ligada':cam?'Desligar câmera':'Ligar câmera'}
