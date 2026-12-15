@@ -11,7 +11,13 @@ export default function Lobby({me,onJoin}){
     const tick=setInterval(()=>setNow(Date.now()),1000)
     const onFocus=()=>load();window.addEventListener('focus',onFocus)
     return()=>{supabase.removeChannel(c);clearInterval(iv);clearInterval(tick);window.removeEventListener('focus',onFocus)}},[])
-  const join=async r=>{if(r.password_hash&&r.owner_id!==me?.id){const pw=prompt('🔒 Sala privada. Digite a senha:');if(pw==null)return
+  const join=async r=>{
+    if(r.owner_id!==me?.id){const {data:b}=await supabase.from('room_bans')
+      .select('*').eq('room_id',r.id).eq('user_id',me.id).maybeSingle()
+      if(b?.type==='ban')return alert('🚫 Você foi banido desta sala pelo dono.')
+      if(b?.type==='kick'&&b.until&&new Date(b.until)>new Date())
+        return alert(`⏳ Você foi removido desta sala. Tente novamente em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min.`)}
+    if(r.password_hash&&r.owner_id!==me?.id){const pw=prompt('🔒 Sala privada. Digite a senha:');if(pw==null)return
       if(await sha256(pw)!==r.password_hash)return alert('Senha incorreta.')}onJoin(r)}
   // Sala vazia só some 1 minuto depois que o último saiu (empty_since);
   // sala recém-criada que ninguém entrou usa created_at. Vencida = escondida

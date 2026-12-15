@@ -1,8 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
-import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX} from 'lucide-react'
+import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2} from 'lucide-react'
 import {supabase,EMOJIS,vipActive,vipOrUltra,ultraActive,fxClass,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
+import FollowButton from './FollowButton'
+import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 function Tile({p,stream,self,speaking,camOff,tag}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
@@ -13,12 +15,13 @@ function Tile({p,stream,self,speaking,camOff,tag}){
     <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><span className={fxClass(vipOrUltra(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</span>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
-export default function Room({room,me,onLeave}){
+export default function Room({room,me,unreadTotal=0,onLeave}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
+  const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo())
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
-  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false)
-  const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role)
+  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false)
+  const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content,system:true})
   const detect=(id,stream)=>{if(!stream.getAudioTracks().length)return
@@ -28,14 +31,31 @@ export default function Room({room,me,onLeave}){
     R.current.stops.push(()=>{clearInterval(iv);ac.close()})}
   const addStream=(id,s)=>{setStreams(o=>{if(o[id]===s)return o;return {...o,[id]:s}});if(!R.current.det?.[id]){(R.current.det??={})[id]=1;detect(id,s)}}
 
+  const forcedLeave=async b=>{if(forcedRef.current||leftRef.current)return;forcedRef.current=true;leftRef.current=true
+    if(!b){const {data}=await supabase.from('room_bans').select('*')
+      .eq('room_id',room.id).eq('user_id',me.id).maybeSingle();b=data}
+    if(b?.type==='ban')alert('🚫 Você foi banido desta sala pelo dono.')
+    else if(b?.type==='kick'&&b.until&&new Date(b.until)>new Date())
+      alert(`⏳ Você foi removido desta sala pelo dono. Poderá voltar em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min.`)
+    onLeave()}
+  const loadBans=async()=>{if(!isOwner)return
+    const {data}=await supabase.from('room_bans')
+      .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
+      .order('created_at',{ascending:false});setBans(data||[])}
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));setPeople(list)
-    if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)onLeave()}
+    if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role)return;loadPeople()})
-      .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>setMsgs(m=>[...m,p.new]))
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
+        setMsgs(m=>m.some(x=>x.id===p.new.id)?m:[...m,p.new])
+        if(p.new.user_id!==me.id){if(p.new.system){if(p.new.content?.includes('entrou na sala'))somAlguemEntrou()}
+          else somMensagem()}})
+      .on('postgres_changes',{event:'*',schema:'public',table:'room_bans',filter:`room_id=eq.${room.id}`},p=>{
+        if(p.new?.user_id===me.id&&(p.eventType==='INSERT'||p.eventType==='UPDATE'))forcedLeave(p.new)
+        loadBans()})
       .on('broadcast',{event:'mute'},({payload})=>{if(payload.target===me.id){c.local?.getAudioTracks().forEach(t=>t.enabled=false);setMic(false)}})
       .on('broadcast',{event:'cam'},({payload})=>setCamOff(o=>({...o,[payload.peer]:!payload.on})))
       .subscribe();chRef.current=ch
@@ -51,7 +71,9 @@ export default function Room({room,me,onLeave}){
       peer.on('call',call=>{call.answer(c.local);handle(call)})
       peer.on('error',e=>setErr('Erro de conexão: '+e.type))
       peer.on('open',async()=>{
-        await supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
+        const {error:joinErr}=await supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
+        if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);return onLeave()}
+        somEntrarSala();loadBans()
         const {data}=await supabase.from('room_participants').select('peer_id,last_seen').eq('room_id',room.id).neq('user_id',me.id)
         data?.filter(freshParticipant).forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))
         await loadPeople();say(`${me.display_name} entrou na sala`)})
@@ -90,7 +112,16 @@ export default function Room({room,me,onLeave}){
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
     onLeave()}
-  const kick=p=>supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',p.user_id)
+  const moderate=async(p,type)=>{const name=p.profiles?.display_name||'esta pessoa'
+    if(!confirm(type==='kick'?`Remover ${name} da sala por 10 minutos?`:`Banir ${name} desta sala para sempre?`))return
+    const {error}=await supabase.from('room_bans').upsert({room_id:room.id,user_id:p.user_id,type,
+      until:type==='kick'?new Date(Date.now()+10*60000).toISOString():null,created_by:me.id})
+    if(error)return alert(error.message)
+    await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',p.user_id)
+    say(type==='kick'?`${name} foi removido da sala por 10 minutos`:`${name} foi banido da sala`);loadBans()}
+  const unban=b=>supabase.from('room_bans').delete()
+    .eq('room_id',room.id).eq('user_id',b.user_id).then(loadBans)
+  const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
   const promote=p=>supabase.from('room_participants').update({role:'coowner'}).eq('room_id',room.id).eq('user_id',p.user_id)
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
   const mentions=s=>s.split(/(@\S+)/g).map((x,i)=>x.startsWith('@')?<span key={i} className="text-cyan-300 font-semibold">{x}</span>:x)
@@ -98,18 +129,29 @@ export default function Room({room,me,onLeave}){
 
   return <div className={`h-screen flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
     <div className="flex-1 flex flex-col p-3 min-h-0">
-      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>{err&&<span className="text-xs text-red-400 ml-2">{err}</span>}</div>
+      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>{err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
+        {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
       <div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
         {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
           return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={camOff[id]}
-            tag={canMod&&!self&&<span className="flex gap-1 ml-1"><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{p.role!=='owner'&&<button title="Remover" onClick={()=>kick(p)}><UserX size={13} className="text-red-400"/></button>}</span>}/>})}
+            tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
       </div>
       <div className="flex justify-center gap-3 pt-3">
         <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
         <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
         <button onClick={share} className={btn(true)}><MonitorUp/></button>
+        <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
     <div className="lg:w-96 h-72 lg:h-auto glass flex flex-col p-3 min-h-0">
+      {isOwner&&bans.length>0&&<div className="mb-2 rounded-xl bg-red-500/10 border border-red-400/30 p-2 space-y-1.5">
+        <b className="text-xs text-red-300 flex items-center gap-1"><Ban size={13}/>Removidos / banidos</b>
+        {bans.map(b=>{const kickAtivo=b.type==='kick'&&b.until&&new Date(b.until)>new Date()
+          return <div key={b.user_id} className="flex items-center gap-2 text-xs">
+            <Avatar p={b.profiles} size={22}/>
+            <span className="flex-1 truncate">{b.profiles?.display_name}</span>
+            <span className="text-gray-400">{b.type==='ban'?'banido 🚫':kickAtivo?`volta em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min`:'kick vencido'}</span>
+            <button onClick={()=>unban(b)} title="Desbanir / liberar" className="text-emerald-300 flex items-center gap-0.5"><Undo2 size={13}/>Liberar</button>
+          </div>})}</div>}
       <div className="flex-1 overflow-auto space-y-2 text-sm">{msgs.map(m=>m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
         :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
       {emo&&<div className="flex flex-wrap gap-1 p-2 glass rounded-xl mb-2">{EMOJIS.map(e=><button key={e} className="text-xl" onClick={()=>setTxt(t=>t+e)}>{e}</button>)}</div>}
