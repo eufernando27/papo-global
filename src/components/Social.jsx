@@ -3,6 +3,7 @@ import {X,Heart,MessageCircle,Send,ArrowLeft,UserPlus,UserCheck} from 'lucide-re
 import {supabase,vipActive,ultraActive,nickFx,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
 import {claimMission} from '../lib/coins'
+import {somCurtida,somSeguir} from '../lib/sound'
 
 // Painel social: seguir pessoas, curtir perfis e conversar no privado (DM).
 // Disponível para todo mundo: grátis, Café VIP e Ultra.
@@ -42,12 +43,12 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose,onPr
     .on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},p=>{if(p.eventType!=='UPDATE')load()})
     .subscribe();return()=>supabase.removeChannel(c)},[])
   const isF=id=>fol.some(x=>x.id===id)
-  const follow=id=>supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(()=>{claimMission('follow_someone');load()})
+  const follow=id=>{somSeguir();supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(()=>{claimMission('follow_someone');load()})}
   const unfollow=id=>supabase.from('friendships').delete().eq('follower_id',me.id).eq('followed_id',id).then(load)
   const toggleLike=id=>{const liked=myLikes.has(id)
     // atualização otimista; o Realtime confirma em seguida
     setMyLikes(s=>{const n=new Set(s);liked?n.delete(id):n.add(id);return n})
-    setLikes(o=>({...o,[id]:Math.max(0,(o[id]||0)+(liked?-1:1))}))
+    setLikes(o=>({...o,[id]:Math.max(0,(o[id]||0)+(liked?-1:1))}));if(!liked)somCurtida()
     ;(liked?supabase.from('profile_likes').delete().eq('liker_id',me.id).eq('profile_id',id)
       :supabase.from('profile_likes').insert({liker_id:me.id,profile_id:id})).then(load)}
   const friends=fol.filter(x=>fans.includes(x.id))

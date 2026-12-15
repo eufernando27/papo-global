@@ -3,6 +3,7 @@ import {X,Gift} from 'lucide-react'
 import {supabase,vipOrUltra} from '../lib/supabase'
 import {GIFTS,giftMeta,diamondsFor,sendGift,claimMission,coinToast} from '../lib/coins'
 import Avatar from './Avatar'
+import {somPresente} from '../lib/sound'
 
 // Presentes 🎁 (fase 1): qualquer membro envia; só Café VIP / Ultra recebe
 // e acumula diamantes 💎 (70% do custo). Saque em dinheiro: fase 2.
@@ -10,6 +11,8 @@ import Avatar from './Avatar'
 // Animação do presente na sala/live: emoji gigante subindo + quem mandou.
 // O pai controla a fila/tempo de exibição.
 export function GiftOverlay({gift}){
+  const key=gift?.gift_key||gift?.key
+  useEffect(()=>{if(gift)somPresente(key)},[gift])
   if(!gift)return null
   const g=giftMeta(gift.gift_key||gift.key)
   return <div className="pointer-events-none fixed inset-0 z-[70] flex flex-col items-center justify-center">
@@ -38,6 +41,7 @@ export function GiftPicker({me,receiver,receivers,context='profile',contextId,
     setBusy(g.key);setErr('')
     try{
       const data=await sendGift(to.id,g.key,context,contextId)
+      somPresente(g.key)
       setCoins(data.coins)
       onSent?.(g,data,to)
       coinToast(`🎁 ${g.label} enviado para ${to.display_name}!`)

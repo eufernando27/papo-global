@@ -3,6 +3,7 @@ import {X,Megaphone,Users,Trash2,Copy} from 'lucide-react'
 import {supabase,vipActive,ultraActive,nickFx} from '../lib/supabase'
 import {WITHDRAW_STATUS,fmtBRL} from '../lib/coins'
 import Avatar from './Avatar'
+import {somGrito} from '../lib/sound'
 
 // Faixa dos gritos na home: os gritos ativos aparecem um por vez,
 // trocando a cada 4 segundos, ao vivo via Realtime.
@@ -20,12 +21,15 @@ export function ShoutBanner(){
     return()=>clearInterval(iv)},[shouts.length])
   if(!shouts.length)return null
   const shout=shouts[idx%shouts.length]
-  return <div className="px-4 pt-4 max-w-6xl mx-auto"><div className="shout"><div className="shout-inner">
-    <span key={shout.id} className="shout-text shout-in">📣 {shout.message}</span>
+  return <div className="px-4 pt-4 max-w-6xl mx-auto"><div className="shout">
+    <div className="shout-inner">
+      <span className="shout-badge" aria-hidden="true">📣</span>
+      <span key={shout.id} className="shout-text shout-in">{shout.message}</span>
+    </div>
     {shouts.length>1&&<div className="shout-dots">
       {shouts.map((s,i)=><span key={s.id} className={`shout-dot ${i===idx%shouts.length?'on':''}`}/>)}
     </div>}
-  </div></div></div>
+  </div></div>
 }
 
 // Painel do dono: quem está online agora + postar/desativar o grito.
@@ -55,7 +59,7 @@ export function AdminPanel({me,online,onClose,onProfile}){
   const post=async()=>{const t=msg.trim();if(!t||busy)return;setBusy(true);setErr('')
     // entra na rotação: os gritos ativos aparecem um por vez, a cada 4s
     const {error}=await supabase.from('site_shouts').insert({message:t,author_id:me.id,active:true})
-    setBusy(false);if(error)return setErr(error.message);setMsg('');load()}
+    setBusy(false);if(error)return setErr(error.message);somGrito();setMsg('');load()}
   const toggle=async s=>{await supabase.from('site_shouts').update({active:!s.active}).eq('id',s.id);load()}
   const del=async s=>{await supabase.from('site_shouts').delete().eq('id',s.id);load()}
   const inp='w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-fuchsia-400'
