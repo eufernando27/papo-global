@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {supabase} from '../lib/supabase'
 import Logo from './Logo'
+import {TERMS_VERSION,TERMS_URL} from '../lib/terms'
 
 // Traduz os erros mais comuns do Supabase Auth p/ português.
 const erroPt=m=>{
@@ -24,6 +25,7 @@ export default function Auth({onGuest,initialMode='in'}){
   const [confirmSent,setConfirmSent]=useState(false) // aguardando confirmação de e-mail
   const [providers,setProviders]=useState(null) // {google:bool,facebook:bool,phone:bool}
   const [phoneMode,setPhoneMode]=useState(false),[phone,setPhone]=useState(''),[code,setCode]=useState(''),[codeSent,setCodeSent]=useState(false)
+  const [termsOk,setTermsOk]=useState(false) // aceite obrigatório no cadastro
 
   // Volta do link de confirmação/OAuth com erro na URL (link expirado etc.)
   useEffect(()=>{const h=new URLSearchParams(window.location.hash.slice(1))
@@ -37,14 +39,18 @@ export default function Auth({onGuest,initialMode='in'}){
       {headers:{apikey:import.meta.env.VITE_SUPABASE_ANON_KEY}})
     .then(r=>r.json()).then(d=>setProviders(d.external||{})).catch(()=>setProviders({}))},[])
 
-  const go=async e=>{e.preventDefault();setMsg('');setBusy(true)
+  const go=async e=>{e.preventDefault();setMsg('')
+    if(mode==='up'&&!termsOk)return setMsg('Para criar a conta, marque "Li e aceito os Termos de Uso".')
+    setBusy(true)
     try{
       if(mode==='in'){
         const {error}=await supabase.auth.signInWithPassword({email,password:pass})
         if(error)setMsg(erroPt(error.message))
       }else{
         const {data,error}=await supabase.auth.signUp({email,password:pass,
-          options:{data:{display_name:name||email.split('@')[0]},
+          options:{data:{display_name:name||email.split('@')[0],
+                         terms_accepted_at:new Date().toISOString(),
+                         terms_version:TERMS_VERSION},
                    emailRedirectTo:window.location.origin}})
         if(error)setMsg(erroPt(error.message))
         // Sem sessão = confirmação de e-mail ligada no Supabase:
@@ -56,8 +62,11 @@ export default function Auth({onGuest,initialMode='in'}){
     {type:'signup',email,options:{emailRedirectTo:window.location.origin}})
     setMsg(error?erroPt(error.message):'Link reenviado! Confira sua caixa de entrada e o spam.')}
   const magic=async()=>{if(!email)return setMsg('Digite seu e-mail primeiro.')
+    if(mode==='up'&&!termsOk)return setMsg('Para criar a conta, marque "Li e aceito os Termos de Uso".')
     const {error}=await supabase.auth.signInWithOtp({email,
-      options:{data:{display_name:name||email.split('@')[0]},emailRedirectTo:window.location.origin}})
+      options:{data:{display_name:name||email.split('@')[0],
+                     ...(termsOk?{terms_accepted_at:new Date().toISOString(),terms_version:TERMS_VERSION}:{})},
+               emailRedirectTo:window.location.origin}})
     setMsg(error?erroPt(error.message):'Link enviado para seu e-mail. Só entra quem tem acesso a ele. 📩')}
   const oauth=async provider=>{setMsg('')
     if(providers&&providers[provider]===false)
@@ -118,9 +127,16 @@ export default function Auth({onGuest,initialMode='in'}){
       {mode==='up'&&<input className={inp} placeholder="Seu nome" value={name} onChange={e=>setName(e.target.value)} required/>}
       <input className={inp} type="email" placeholder="E-mail" value={email} onChange={e=>setEmail(e.target.value)} required/>
       <input className={inp} type="password" placeholder="Senha (mín. 6)" value={pass} onChange={e=>setPass(e.target.value)} minLength={6}/>
-      <button disabled={busy} className="neon w-full rounded-xl py-3 font-bold text-white disabled:opacity-40">
+      <button disabled={busy||(mode==='up'&&!termsOk)} className="neon w-full rounded-xl py-3 font-bold text-white disabled:opacity-40">
         {mode==='in'?'Entrar':'Criar conta grátis'}</button>
-      {mode==='up'&&<p className="text-xs text-gray-500 text-center">Ao criar a conta, você confirma seu e-mail pelo link que enviarmos.</p>}
+      {mode==='up'&&<>
+        <label className="flex items-start gap-3 text-sm cursor-pointer bg-white/5 border border-white/10 rounded-xl px-4 py-3">
+          <input type="checkbox" checked={termsOk} onChange={e=>setTermsOk(e.target.checked)}
+            className="mt-0.5 w-5 h-5 accent-cyan-400"/>
+          <span>Li e aceito os <a href={TERMS_URL} target="_blank" rel="noreferrer"
+            onClick={e=>e.stopPropagation()} className="text-cyan-300 underline font-bold">Termos de Uso</a> do
+            Papo Global, incluindo as regras de moedas, diamantes e saques.</span></label>
+        <p className="text-xs text-gray-500 text-center">Ao criar a conta, você confirma seu e-mail pelo link que enviarmos.</p></>}
       <button type="button" onClick={magic} className="w-full text-sm text-cyan-300">Receber Magic Link por e-mail</button>
       <button type="button" onClick={()=>setMode(mode==='in'?'up':'in')} className="w-full text-sm text-gray-400">
         {mode==='in'?'Não tem conta? Cadastre-se':'Já tem conta? Entrar'}</button>
