@@ -2,6 +2,14 @@ import {createClient} from '@supabase/supabase-js'
 export const supabase=createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_ANON_KEY)
 export const LANGS=['Inglês','Português','Espanhol','Francês','Alemão','Italiano','Japonês','Outro']
 export const LEVELS=['Iniciante','Intermediário','Avançado']
+// Tipo de mídia da sala (dono escolhe ao criar e pode trocar na sala)
+export const MEDIA_TYPES=[
+  {id:'all',label:'Todos',emoji:'🌐',desc:'Áudio, vídeo e texto livres'},
+  {id:'audio',label:'Só áudio',emoji:'🎙️',desc:'Sem câmera, só voz e texto'},
+  {id:'video',label:'Só vídeo',emoji:'🎥',desc:'Câmera ligada para todos'},
+  {id:'text',label:'Só texto',emoji:'💬',desc:'Sem microfone nem câmera'},
+]
+export const mediaMeta=t=>MEDIA_TYPES.find(m=>m.id===t)||MEDIA_TYPES[0]
 export const EMOJIS=['😀','😂','😍','👍','🙏','🎉','🔥','❤️','😎','🤔','😢','👏','🌎','☕','⭐','💬']
 export const vipActive=p=>!!p?.is_vip&&(!p.vip_until||new Date(p.vip_until)>new Date())
 export const ultraActive=p=>!!p?.ultra_until&&new Date(p.ultra_until)>new Date()
