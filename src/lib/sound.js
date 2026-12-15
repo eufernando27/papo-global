@@ -90,6 +90,13 @@ function podeTocar(chave,ms){
 }
 
 export const somEntrarSala=()=>{nota(523.25,0,0.16);nota(783.99,0.09,0.22)}      // dó→sol, boas-vindas
+// Sair da sala/live: som de desligar — tom descendo e apagando.
+export const somSairSala=()=>{
+  if(somMudo()||!podeTocar('sair',800))return
+  deslize(784,98,0,0.45,0.14,'triangle')   // sol5→sol2 caindo
+  deslize(1568,196,0,0.35,0.05)            // harmônico apagando
+  nota(392,0.32,0.18,0.08,'triangle')      // último suspiro
+}
 // Alguém entrou na sala/live: sino de dois tons bem audível (mi→si,
 // com harmônico), bem mais alto que o blip de mensagem, + vibração
 // curta no celular. Trava anti-repetição p/ entradas em rajada.
