@@ -8,7 +8,7 @@ import Games from './Games'
 import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {claimMission} from '../lib/coins'
-import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
+import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
 // quadradinhos (grade que cabe todo mundo), vertical (lista), bolinhas
@@ -259,7 +259,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
   const send=async()=>{const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
     await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})}
-  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true
+  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala()
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
     onLeave()}

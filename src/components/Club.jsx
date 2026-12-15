@@ -6,7 +6,7 @@ import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
 import {GiftPicker,GiftOverlay} from './Gifts'
-import {somAlguemEntrou} from '../lib/sound'
+import {somAlguemEntrou,somSairSala} from '../lib/sound'
 
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
 const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height=2
@@ -115,7 +115,7 @@ function Stage({me,live,hosting,onExit}){
   const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v)}
   const toggleBoard=on=>{setBoard(on)
     R.current.ch?.send({type:'broadcast',event:'board-state',payload:{on}})}
-  const endLive=async del=>{
+  const endLive=async del=>{somSairSala()
     R.current.ch?.send({type:'broadcast',event:'live-ended',payload:{deleted:del}})
     if(del)await supabase.from('lives').delete().eq('id',live.id)
     else await supabase.from('lives').update({active:false,ended_at:new Date().toISOString()}).eq('id',live.id)
@@ -145,7 +145,7 @@ function Stage({me,live,hosting,onExit}){
           <button onClick={()=>setGiftOpen(true)} title="Presentear o host 🎁"
             className="bg-fuchsia-600 hover:bg-fuchsia-500 rounded-xl px-4 py-2 text-sm font-bold">
             🎁 Presentear</button>
-          <button onClick={onExit} className="bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+          <button onClick={()=>{somSairSala();onExit()}} className="bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
             <PhoneOff size={15}/>Sair</button></span>}
     </div>
     <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
