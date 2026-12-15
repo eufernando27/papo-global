@@ -33,21 +33,29 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 @property --ga{syntax:'<angle>';initial-value:0deg;inherits:false}
 @keyframes frame-spin{to{--ga:360deg}}
 @keyframes frame-slide{to{background-position:0 0,300% 0}}
-/* Grito na home: faixa refinada — navy, fio de gradiente da marca
-   (ciano→violeta→magenta) só na borda e no selo, texto sólido e nítido */
-.shout{position:relative;overflow:hidden;border-radius:.9rem;border:1px solid rgba(255,255,255,.10);
-  background:linear-gradient(180deg,#101827,#0d1424);
-  box-shadow:0 6px 18px rgba(0,0,0,.35)}
+/* Grito na home (original): borda neon animada magenta/ciano/amarelo
+   deslizando, brilho forte ao redor, texto em gradiente animado com
+   glow, pulando e girando de leve */
+.shout{position:relative;overflow:hidden;border-radius:.9rem;border:2px solid transparent;
+  background:linear-gradient(#0d1424,#0d1424) padding-box,
+    linear-gradient(90deg,#ff00c8,#00e5ff,#ffe600,#ff00c8) border-box;
+  background-size:auto,300% 100%;
+  animation:shout-border 3s linear infinite;
+  box-shadow:0 0 18px rgba(255,0,200,.55),0 0 32px rgba(0,229,255,.35),inset 0 0 18px rgba(255,0,200,.18)}
+@keyframes shout-border{to{background-position:0 0,300% 0}}
 .shout-inner{display:flex;align-items:center;justify-content:center;gap:.65rem;padding:.62rem 1rem}
-.shout-badge{flex:none;width:1.85rem;height:1.85rem;border-radius:9999px;display:grid;place-items:center;font-size:.92rem;
-  background:rgba(255,230,0,.10);border:1px solid rgba(255,230,0,.35)}
-.shout-text{font-weight:800;font-size:clamp(.98rem,2.7vw,1.18rem);line-height:1.35;letter-spacing:.01em;color:#ffe600;text-shadow:0 0 6px rgba(255,230,0,.85),0 0 14px rgba(255,210,0,.55),0 0 28px rgba(255,190,0,.35);text-align:center;text-wrap:balance}
-.shout-in{animation:shout-in .35s ease-out both}
-@keyframes shout-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.shout-text{display:inline-block;font-weight:800;font-size:clamp(1rem,2.9vw,1.25rem);line-height:1.35;letter-spacing:.01em;text-align:center;text-wrap:balance;
+  background-image:linear-gradient(90deg,#ff00c8,#00e5ff,#ffe600,#ff00c8);
+  background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 6px rgba(255,0,200,.75)) drop-shadow(0 0 14px rgba(0,229,255,.45));
+  animation:fx-slide 2.5s linear infinite,shout-bounce 1.6s ease-in-out infinite}
+.shout-text .shout-emoji{-webkit-text-fill-color:initial;color:initial}
+.shout-in{animation:fx-slide 2.5s linear infinite,shout-bounce 1.6s ease-in-out infinite}
+@keyframes shout-bounce{0%,100%{transform:translateY(0) rotate(-.6deg)}30%{transform:translateY(-4px) rotate(.6deg)}55%{transform:translateY(1px) rotate(-.3deg)}75%{transform:translateY(-2px) rotate(.3deg)}}
 .shout-dots{display:flex;gap:5px;justify-content:center;padding-bottom:.55rem;margin-top:-.25rem}
 .shout-dot{width:6px;height:6px;border-radius:9999px;background:rgba(255,255,255,.22);transition:all .3s}
-.shout-dot.on{background:#ffe600;width:16px}
-@media (prefers-reduced-motion:reduce){.shout-in{animation:none}}
+.shout-dot.on{background:linear-gradient(90deg,#ff00c8,#00e5ff,#ffe600);width:16px;box-shadow:0 0 8px rgba(255,0,200,.8)}
+@media (prefers-reduced-motion:reduce){.shout,.shout-text,.shout-in{animation:none}}
 /* Coração de curtida */
 .like-pop{animation:like-pop .35s cubic-bezier(.2,2,.4,1)}
 @keyframes like-pop{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
