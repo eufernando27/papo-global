@@ -1,8 +1,45 @@
 import {supabase} from './supabase'
 
-// Moedas do jogo 🪙 (fase 1): ganha estudando/jogando, gasta em presentes.
-// Valores e tetos são definidos no servidor (migration-coins.sql);
-// aqui fica só o catálogo visual e os atalhos de RPC.
+// Moedas do jogo 🪙: ganha estudando/jogando (fase 1), compra via Pix e
+// saca diamantes (fase 2). Valores e tetos são definidos no servidor
+// (migration-coins.sql / migration-coins2.sql); aqui fica só o catálogo
+// visual e os atalhos de RPC.
+
+// Pacotes de moedas (preço de verdade mora no create-checkout).
+export const COIN_PACKS=[
+  {plan:'coins100',coins:100,price:'R$ 4,90',per:'R$ 0,049/moeda'},
+  {plan:'coins550',coins:550,price:'R$ 19,90',per:'R$ 0,036/moeda',tag:'Popular ⭐'},
+  {plan:'coins1500',coins:1500,price:'R$ 49,90',per:'R$ 0,033/moeda',tag:'Melhor valor 🔥'},
+]
+
+// Saque: 100 diamantes sacáveis = R$3,50; mínimo 1.000 (R$35,00).
+// Só diamante gerado por moeda COMPRADA é sacável (servidor garante).
+export const WITHDRAW_MIN=1000
+export const diamondsToBRL=d=>d*0.035
+export const fmtBRL=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+export const WITHDRAW_STATUS={
+  pending:{label:'⏳ Aguardando análise',cls:'text-amber-300'},
+  approved:{label:'✅ Aprovado — Pix a caminho',cls:'text-cyan-300'},
+  rejected:{label:'↩️ Recusado — diamantes devolvidos',cls:'text-red-300'},
+  paid:{label:'💰 Pago via Pix',cls:'text-emerald-300'},
+}
+
+// Comprar pacote: mesmo checkout Mercado Pago do VIP/Ultra.
+export const buyCoins=async plan=>{
+  const {data,error}=await supabase.functions.invoke('create-checkout',{body:{plan}})
+  if(error||!data?.init_point)
+    throw new Error('Não consegui abrir o pagamento. Tente de novo em instantes.')
+  window.location.href=data.init_point
+}
+
+// Pedir saque (retém os diamantes; admin aprova e paga o Pix na mão).
+export const requestWithdrawal=async(diamonds,pixKey)=>{
+  const {data,error}=await supabase.rpc('request_withdrawal',
+    {p_diamonds:diamonds,p_pix_key:pixKey})
+  if(error)throw new Error(error.message)
+  coinsChanged({})
+  return data
+}
 
 // Catálogo de presentes: quem recebe acumula diamantes 💎 = 70% do custo.
 // Só Café VIP / Ultra recebe; qualquer membro pode enviar.
@@ -87,5 +124,8 @@ export const reasonLabel=r=>{
   if(r.startsWith('gift_sent:')){
     const g=giftMeta(r.slice(10))
     return `${g.emoji} Presente enviado: ${g.label}`}
+  if(r.startsWith('purchase:')){
+    const p=COIN_PACKS.find(x=>x.plan===r.slice(9))
+    return `💳 Compra de moedas${p?` (${p.coins} 🪙)`:''}`}
   return r
 }
