@@ -129,6 +129,26 @@ export const sendGift=async(receiverId,giftKey,context='profile',contextId=null)
   return data
 }
 
+// Lojinha de moedas 🛍️: vantagens p/ qualquer membro (preço de verdade
+// mora no servidor, migration-shop.sql). Grátis primeiro ao gastar.
+export const SHOP_ITEMS=[
+  {key:'nick_effect',emoji:'✨',label:'Efeito no nick por 7 dias',price:150,
+   desc:'Glitter, rainbow, neon, ouro ou fogo no seu nome'},
+  {key:'room_frame',emoji:'🖼️',label:'Moldura de sala por 7 dias',price:200,
+   desc:'Moldura animada nas salas que você criar'},
+  {key:'shout',emoji:'📣',label:'Grito na página inicial',price:100,
+   desc:'Sua mensagem no banner da home (1 a cada 24h)'},
+  {key:'photo_unlock',emoji:'📷',label:'Foto liberada para sempre',price:300,
+   desc:'Troque a foto quando quiser, sem esperar 20 curtidas'},
+]
+export const buyShopItem=async(item,arg=null)=>{
+  const {data,error}=await supabase.rpc('buy_shop_item',
+    {p_item:item,p_arg:arg})
+  if(error)throw new Error(error.message)
+  coinsChanged(data)
+  return data
+}
+
 // Rótulo amigável p/ o extrato (coin_ledger.reason).
 export const reasonLabel=r=>{
   if(r==='game_finish')return '🎮 Jogo concluído'
@@ -139,6 +159,9 @@ export const reasonLabel=r=>{
   if(r.startsWith('gift_sent:')){
     const g=giftMeta(r.slice(10))
     return `${g.emoji} Presente enviado: ${g.label}`}
+  if(r.startsWith('shop:')){
+    const s=SHOP_ITEMS.find(x=>x.key===r.slice(5))
+    return `🛍️ Lojinha: ${s?.label||r.slice(5)}`}
   if(r.startsWith('purchase:')){
     const p=COIN_PACKS.find(x=>x.plan===r.slice(9))
     return `💳 Compra de moedas${p?` (${p.coins} 🪙)`:''}`}

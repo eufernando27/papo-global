@@ -15,6 +15,10 @@ export const vipActive=p=>!!p?.is_vip&&(!p.vip_until||new Date(p.vip_until)>new 
 export const ultraActive=p=>!!p?.ultra_until&&new Date(p.ultra_until)>new Date()
 // Ultra inclui todos os benefícios VIP
 export const vipOrUltra=p=>vipActive(p)||ultraActive(p)
+// Lojinha de moedas: efeito no nick / moldura de sala por 7 dias
+export const effectActive=p=>vipOrUltra(p)||(!!p?.nick_effect_until&&new Date(p.nick_effect_until)>new Date())
+export const frameActive=p=>vipOrUltra(p)||(!!p?.frame_until&&new Date(p.frame_until)>new Date())
+export const nickFx=p=>effectActive(p)&&p?.nick_effect?`fx-${p.nick_effect}`:''
 export const EFFECTS=[{id:'',label:'Nenhum'},{id:'glitter',label:'Glitter ✨'},{id:'rainbow',label:'Rainbow 🌈'},{id:'neon',label:'Neon 💠'},{id:'gold',label:'Ouro 👑'},{id:'fire',label:'Fogo 🔥'}]
 export const THEMES=[{id:'',label:'Padrão'},{id:'sunset',label:'Pôr do sol 🌇'},{id:'ocean',label:'Oceano 🌊'},{id:'forest',label:'Floresta 🌲'},{id:'galaxy',label:'Galáxia 🌌'},{id:'candy',label:'Candy 🍬'}]
 // Molduras/animações de sala (Café VIP / Ultra)
