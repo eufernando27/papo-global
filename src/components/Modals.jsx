@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
 import {supabase,LANGS,LEVELS,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
+import {compressAvatar,compressCover} from '../lib/image'
 import Avatar from './Avatar'
 const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-auto">
   <div className="flex justify-between items-center"><h2 className="text-xl font-bold">{title}</h2><button onClick={onClose}><X/></button></div>{children}</div></div>
@@ -12,7 +13,8 @@ export function CreateRoom({me,onClose,onCreated}){
   const [password,setPassword]=useState(''),[theme,setTheme]=useState(''),[frame,setFrame]=useState(''),[cover,setCover]=useState(null),[busy,setBusy]=useState(false)
   const go=async()=>{if(!topic.trim()||busy)return;setBusy(true)
     let cover_url=null
-    if(vip&&cover){const path=`${me.id}/${Date.now()}`;const {error}=await supabase.storage.from('covers').upload(path,cover,{upsert:true})
+    if(vip&&cover){let img;try{img=await compressCover(cover)}catch(e){setBusy(false);return alert(e.message)}
+      const path=`${me.id}/${Date.now()}.${img.ext}`;const {error}=await supabase.storage.from('covers').upload(path,img.blob,{upsert:true,contentType:img.contentType})
       if(error){setBusy(false);return alert(error.message)}
       cover_url=supabase.storage.from('covers').getPublicUrl(path).data.publicUrl}
     const password_hash=vip&&password?await sha256(password):null
@@ -82,8 +84,9 @@ export function Profile({me,onClose,onDone,openCoffee,openClub}){
     setLikes(l.count||0);setFans(f.count||0);setFollowing(g.count||0)})()},[])
   const canPhoto=vip||me.photo_unlocked||(likes||0)>=LIKE_GOAL
   const save=async()=>{const {error}=await supabase.from('profiles').update({display_name:name,nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}
-  const up=async e=>{const f=e.target.files[0];if(!f)return;setBusy(true)
-    const path=`${me.id}/${Date.now()}`;const {error}=await supabase.storage.from('avatars').upload(path,f,{upsert:true})
+  const up=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true)
+    let img;try{img=await compressAvatar(f)}catch(err){setBusy(false);return alert(err.message)}
+    const path=`${me.id}/${Date.now()}.${img.ext}`;const {error}=await supabase.storage.from('avatars').upload(path,img.blob,{upsert:true,contentType:img.contentType})
     if(!error){const {data}=supabase.storage.from('avatars').getPublicUrl(path)
       const {error:e2}=await supabase.from('profiles').update({avatar_url:data.publicUrl}).eq('id',me.id)
       if(e2)alert(e2.message);else await onDone()}else alert(error.message);setBusy(false)}
