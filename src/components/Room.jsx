@@ -7,16 +7,16 @@ import FollowButton from './FollowButton'
 import Games from './Games'
 import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
-function Tile({p,stream,self,speaking,camOff,tag}){
+function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
   const hasVid=stream?.getVideoTracks().length>0&&!camOff
   return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${ultraActive(p?.profiles)?'border-fuchsia-400':vipActive(p?.profiles)?'border-amber-400':''}`}>
     <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
-    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><span className={fxClass(vipOrUltra(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</span>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
+    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={()=>onProfile?.({id:p.user_id,...p?.profiles})} title="Ver perfil" className={fxClass(vipOrUltra(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
-export default function Room({room,me,unreadTotal=0,onLeave}){
+export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
@@ -173,8 +173,11 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
           <p className="text-sm text-gray-400 mb-3">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>
           <div className="flex flex-wrap gap-2">
             {people.map(p=><span key={p.user_id} className="glass rounded-full pl-1 pr-3 py-1 flex items-center gap-2 text-sm">
-              <Avatar p={p.profiles} size={28}/>
-              <span className={fxClass(vipOrUltra(p.profiles)?p.profiles?.nick_effect:'')}>{p.profiles?.display_name}</span>
+              <button onClick={()=>onProfile?.({id:p.user_id,...p.profiles})} title="Ver perfil"
+                className="flex items-center gap-2">
+                <Avatar p={p.profiles} size={28}/>
+                <span className={fxClass(vipOrUltra(p.profiles)?p.profiles?.nick_effect:'')}>{p.profiles?.display_name}</span>
+              </button>
               {p.role==='owner'&&<Star size={13} className="text-amber-400"/>}
               {p.user_id!==me.id&&<FollowButton meId={me.id} userId={p.user_id} compact/>}
               {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={14} className="text-amber-400"/></button>
@@ -183,7 +186,7 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
           </div></div>
         :<div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
           {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
-            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]}
+            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]} onProfile={onProfile}
               tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
         </div>}
       <div className="flex justify-center gap-3 pt-3">

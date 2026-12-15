@@ -8,12 +8,13 @@ import Avatar from './Avatar'
 // Privacidade: NÃO existe diretório de contas. Só aparecem amigos (mútuo),
 // quem você segue e quem já conversou com você no privado. Seguidores que
 // você não segue de volta contam no número, mas não são listados.
-export default function Social({me,online,unread={},onRead,onDmPeer,onClose}){
+export default function Social({me,online,unread={},onRead,onDmPeer,onClose,onProfile,dmTarget}){
   const [tab,setTab]=useState('online'),[fol,setFol]=useState([]),[fans,setFans]=useState([])
   const [dmPeers,setDmPeers]=useState([]),[where,setWhere]=useState({})
   const [likes,setLikes]=useState({}),[myLikes,setMyLikes]=useState(new Set())
   const [dm,setDmState]=useState(null) // perfil com quem estou conversando no privado
   const setDm=p=>{setDmState(p);onDmPeer?.(p?.id||null)}
+  useEffect(()=>{if(dmTarget)setDm(dmTarget)},[dmTarget]) // abrir DM direto do perfil
   const load=async()=>{
     const a=await supabase.from('friendships').select('p:profiles!friendships_followed_id_fkey(*)').eq('follower_id',me.id)
     const b=await supabase.from('friendships').select('follower_id').eq('followed_id',me.id)
@@ -62,7 +63,7 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose}){
       <span><b className="text-gray-200">{fol.length}</b> seguindo</span>·
       <span className="flex items-center gap-1"><Heart size={12} className="text-pink-400" fill="currentColor"/>
         <b className="text-gray-200">{likes[me.id]||0}</b> curtidas</span></p>
-    {dm?<DmChat me={me} peer={dm} onRead={()=>onRead?.(dm.id)} onBack={()=>setDm(null)}/>
+    {dm?<DmChat me={me} peer={dm} onRead={()=>onRead?.(dm.id)} onBack={()=>setDm(null)} onProfile={onProfile}/>
     :<>
     <div className="flex gap-1 text-xs mb-3 flex-wrap">{tabs.map(([k,l])=>
       <button key={k} onClick={()=>setTab(k)} className={`px-3 py-1 rounded-full ${tab===k?'neon text-white':'bg-white/10'}`}>{l}</button>)}</div>
@@ -70,14 +71,14 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose}){
       {tab==='chats'?'Nenhuma conversa privada ainda.'
         :'Ninguém aqui ainda. Conheça pessoas nas salas e nas lives do Club e toque em Seguir — elas aparecem aqui.'}</p>}
       {list.map(p=>{const liked=myLikes.has(p.id);return <div key={p.id} className="flex items-center gap-2">
-        <div className="relative"><Avatar p={p} size={36}/>
-          {onlineIds.has(p.id)&&<span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0B0F19]"/>}</div>
-        <div className="flex-1 min-w-0">
+        <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="relative shrink-0"><Avatar p={p} size={36}/>
+          {onlineIds.has(p.id)&&<span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0B0F19]"/>}</button>
+        <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="flex-1 min-w-0 text-left">
           <div className="truncate text-sm"><span className={fxClass(vipOrUltra(p)?p.nick_effect:'')}>{p.display_name}</span>
             {ultraActive(p)?<span className="text-fuchsia-300"> 💎</span>:vipActive(p)&&<span className="text-amber-400"> ★</span>}</div>
           <div className="text-xs text-gray-500 truncate">
             {where[p.id]?<span className="text-cyan-300">Na sala: {where[p.id]}</span>
-              :onlineIds.has(p.id)?'Online agora':''}</div></div>
+              :onlineIds.has(p.id)?'Online agora':''}</div></button>
         <button onClick={()=>toggleLike(p.id)} title={liked?'Descurtir':'Curtir perfil'}
           className={`flex items-center gap-1 text-xs rounded-full px-2 py-1 ${liked?'text-pink-300 bg-pink-400/15':'text-gray-400 bg-white/5'}`}>
           <Heart size={14} className={liked?'like-pop':''} fill={liked?'currentColor':'none'}/>{likes[p.id]||0}</button>
@@ -92,7 +93,7 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose}){
 }
 
 // Conversa privada 1x1 (DM): histórico + tempo real.
-function DmChat({me,peer,onRead,onBack}){
+function DmChat({me,peer,onRead,onBack,onProfile}){
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),endRef=useRef()
   const markRead=async()=>{await supabase.from('dm_messages')
       .update({read_at:new Date().toISOString()})
@@ -116,11 +117,11 @@ function DmChat({me,peer,onRead,onBack}){
   return <div className="flex flex-col flex-1 min-h-0">
     <div className="flex items-center gap-2 mb-3">
       <button onClick={onBack}><ArrowLeft size={18}/></button>
-      <Avatar p={peer} size={32}/>
-      <div className="min-w-0"><div className="truncate text-sm font-bold">
+      <button onClick={()=>onProfile?.(peer)} title="Ver perfil" className="shrink-0"><Avatar p={peer} size={32}/></button>
+      <button onClick={()=>onProfile?.(peer)} title="Ver perfil" className="min-w-0 text-left"><div className="truncate text-sm font-bold">
         <span className={fxClass(vipOrUltra(peer)?peer.nick_effect:'')}>{peer.display_name}</span>
         {ultraActive(peer)?<span className="text-fuchsia-300"> 💎</span>:vipActive(peer)&&<span className="text-amber-400"> ★</span>}</div>
-        <div className="text-xs text-gray-500">Conversa privada</div></div></div>
+        <div className="text-xs text-gray-500">Conversa privada · toque para ver o perfil</div></button></div>
     <div className="flex-1 overflow-auto space-y-2 text-sm pr-1">
       {msgs.length===0&&<p className="text-gray-500 text-center mt-6">Diga oi! 👋<br/>Vocês podem conversar por aqui quando quiserem.</p>}
       {msgs.map(m=><div key={m.id} className={`flex ${m.sender_id===me.id?'justify-end':'justify-start'}`}>

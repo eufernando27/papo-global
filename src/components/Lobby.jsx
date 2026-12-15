@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react'
 import {Users,Search,Hourglass} from 'lucide-react'
-import {supabase,LANGS,LEVELS,mediaMeta,vipOrUltra,ultraActive,frameClass,sha256,freshParticipant} from '../lib/supabase'
+import {supabase,LANGS,LEVELS,mediaMeta,vipOrUltra,ultraActive,frameClass,freshParticipant} from '../lib/supabase'
+import {attemptJoinRoom} from '../lib/joinRoom'
 import Avatar from './Avatar'
-export default function Lobby({me,onJoin,onRequireAuth}){
+export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
   const guest=!me // visitante: só olha (sem Realtime, sem rpc de limpeza)
   const [rooms,setRooms]=useState([]),[lang,setLang]=useState('Todos'),[lvl,setLvl]=useState('Qualquer nível'),[q,setQ]=useState(''),[now,setNow]=useState(Date.now())
   // Select explícito: visitante não tem acesso a password_hash (só is_private).
@@ -21,13 +22,7 @@ export default function Lobby({me,onJoin,onRequireAuth}){
     return()=>{supabase.removeChannel(c);clearInterval(iv);clearInterval(tick);window.removeEventListener('focus',onFocus)}},[guest])
   const join=async r=>{
     if(guest)return onRequireAuth?.()
-    if(r.owner_id!==me?.id){const {data:b}=await supabase.from('room_bans')
-      .select('*').eq('room_id',r.id).eq('user_id',me.id).maybeSingle()
-      if(b?.type==='ban')return alert('🚫 Você foi banido desta sala pelo dono.')
-      if(b?.type==='kick'&&b.until&&new Date(b.until)>new Date())
-        return alert(`⏳ Você foi removido desta sala. Tente novamente em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min.`)}
-    if(r.password_hash&&r.owner_id!==me?.id){const pw=prompt('🔒 Sala privada. Digite a senha:');if(pw==null)return
-      if(await sha256(pw)!==r.password_hash)return alert('Senha incorreta.')}onJoin(r)}
+    if(await attemptJoinRoom(me,r))onJoin(r)}
   // Sala vazia só some 1 minuto depois que o último saiu (empty_since);
   // sala recém-criada que ninguém entrou usa created_at. Vencida = escondida
   // aqui e apagada pelo cleanup_expired_rooms.
@@ -59,7 +54,11 @@ export default function Lobby({me,onJoin,onRequireAuth}){
                 {mediaMeta(r.media_type).emoji} {mediaMeta(r.media_type).label}</span>
               {ultra?<span className="text-fuchsia-300 font-bold">💎 Ultra</span>:vip&&<span className="text-amber-400">★ Café</span>}</span></div>
           <h3 className="font-bold text-lg">{(r.is_private??!!r.password_hash)?'🔒 ':''}{r.topic}</h3>
-          <div className="flex -space-x-2 min-h-[32px]">{ps.slice(0,6).map(p=><Avatar key={p.user_id} p={p.profiles} size={32}/>)}</div>
+          <div className="flex -space-x-2 min-h-[32px]">{ps.slice(0,6).map(p=>guest
+              ?<Avatar key={p.user_id} p={p.profiles} size={32}/>
+              :<button key={p.user_id} title={`Ver perfil de ${p.profiles?.display_name||''}`}
+                  onClick={()=>onProfile?.({id:p.user_id,...p.profiles})}>
+                  <Avatar p={p.profiles} size={32}/></button>)}</div>
           {ps.length===0&&<p className="text-xs text-amber-300 flex items-center gap-1"><Hourglass size={12}/>Sala vazia — apaga em {Math.max(0,Math.ceil((60000-empty)/1000))}s se ninguém entrar</p>}
           <div className="flex justify-between items-center"><span className="text-sm text-gray-400 flex gap-1 items-center"><Users size={14}/>{ps.length}/{r.max_participants} · {r.max_participants-ps.length} vagas</span>
             <button disabled={full} onClick={()=>join(r)} className={`${ultra?'ultra':vip?'gold':'neon text-white'} rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-40`}>{full?'Lotada':'Entrar na Sala'}</button></div></div>})}

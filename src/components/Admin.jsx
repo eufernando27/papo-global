@@ -29,7 +29,7 @@ export function ShoutBanner(){
 
 // Painel do dono: quem está online agora + postar/desativar o grito.
 // Só aparece para profiles.is_admin (o banco também bloqueia escrita de não-admin).
-export function AdminPanel({me,online,onClose}){
+export function AdminPanel({me,online,onClose,onProfile}){
   const [msg,setMsg]=useState(''),[history,setHistory]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('')
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*')
     .order('created_at',{ascending:false}).limit(20);setHistory(data||[])}
@@ -52,8 +52,10 @@ export function AdminPanel({me,online,onClose}){
           {online.length} {online.length===1?'pessoa conectada':'pessoas conectadas'} agora</p>
         <div className="space-y-1.5 max-h-44 overflow-auto">
           {online.map(p=><div key={p.id} className="flex items-center gap-2 text-sm">
-            <Avatar p={p} size={28}/>
-            <span className={fxClass(vipActive(p)||ultraActive(p)?p.nick_effect:'')}>{p.display_name}</span>
+            <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="flex items-center gap-2">
+              <Avatar p={p} size={28}/>
+              <span className={fxClass(vipActive(p)||ultraActive(p)?p.nick_effect:'')}>{p.display_name}</span>
+            </button>
             {ultraActive(p)?<span className="text-fuchsia-300 text-xs font-bold">💎 ULTRA</span>
               :vipActive(p)&&<span className="text-amber-400 text-xs">★ VIP</span>}
             {p.is_admin&&<span className="text-cyan-300 text-xs font-bold">👑 DONO</span>}

@@ -139,7 +139,7 @@ function Stage({me,live,hosting,onExit}){
 
 // Aba Club: todo mundo entra e assiste; só Ultra ativo abre live.
 // Visitante (me=null) só vê a lista: assistir/seguir pede conta.
-export default function Club({me,openCoffee,onRequireAuth}){
+export default function Club({me,openCoffee,onRequireAuth,onProfile}){
   const guest=!me,ultra=ultraActive(me)
   const [lives,setLives]=useState([]),[stage,setStage]=useState(null) // {live,hosting}
   const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
@@ -198,8 +198,15 @@ export default function Club({me,openCoffee,onRequireAuth}){
             <span className="text-xs text-gray-500 ml-auto">
               desde {new Date(l.started_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></div>
           <h3 className="font-bold text-lg">{l.title}</h3>
-          <div className="flex items-center gap-2"><Avatar p={l.host} size={34}/>
-            <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span>
+          <div className="flex items-center gap-2">
+            {guest
+              ?<><Avatar p={l.host} size={34}/>
+                <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span></>
+              :<button onClick={()=>onProfile?.({id:l.host_id,...l.host})} title="Ver perfil do host"
+                  className="flex items-center gap-2 text-left">
+                  <Avatar p={l.host} size={34}/>
+                  <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span>
+                </button>}
             <span className="ml-auto">{guest
               ?<button onClick={()=>onRequireAuth?.()} className="text-xs rounded-full px-2.5 py-1 neon text-white font-bold">Seguir</button>
               :<FollowButton meId={me.id} userId={l.host_id}/>}</span></div>
