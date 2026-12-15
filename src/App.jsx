@@ -11,8 +11,9 @@ import Avatar from './components/Avatar'
 import Logo from './components/Logo'
 import {ShoutBanner,AdminPanel} from './components/Admin'
 import {initSom,somDm,somMudo,setSomMudo} from './lib/sound'
-import {CreateRoom,Coffee,Profile} from './components/Modals'
+import {CreateRoom,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
+import Shop from './components/Shop'
 import TermsGate from './components/TermsGate'
 
 export default function App(){
@@ -20,7 +21,16 @@ export default function App(){
   const [guest,setGuest]=useState(false),[authMode,setAuthMode]=useState('in'),[promptAuth,setPromptAuth]=useState(false)
   const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
   const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null)
+  const [shopFocus,setShopFocus]=useState(null)
   const diamondsRef=useRef(null)
+  const leaveRoomRef=useRef(null) // Room registra o leave() aqui
+  // Navegação pela barra superior: se estiver numa sala, sai dela
+  // (limpeza completa do Room) antes de ir p/ aba/modal escolhido.
+  const navTo=async fn=>{if(room&&leaveRoomRef.current)
+    await Promise.race([leaveRoomRef.current(),
+      new Promise(r=>setTimeout(r,3000))]) // não trava a navegação
+    fn()}
+  const goShop=section=>navTo(()=>{setShopFocus({section,ts:Date.now()});setView('shop')})
   const openProfile=p=>{if(p?.id)setProfileUser(p)}
   const openDm=p=>{setProfileUser(null);setDmTarget({...p,_ts:Date.now()});setSocial(true)}
   const isGuest=guest&&!session // visitante: vê lobby/Club/gritos, não participa
@@ -83,7 +93,8 @@ export default function App(){
   useEffect(()=>{if(!toast)return
     const t=setTimeout(()=>setToast(null),3800);return()=>clearTimeout(t)},[toast])
   const toastEl=toast&&<div className="coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)]">{toast}</div>
-  const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}/>
+  const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}
+    onOpenShop={()=>{setModal(null);loadWallet();loadMe();goShop()}}/>
   const unreadTotal=Object.values(unread).reduce((a,b)=>a+b,0)
   const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
   const badge=unreadTotal>0&&<span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center animate-pulse">{unreadTotal>99?'99+':unreadTotal}</span>
@@ -96,36 +107,51 @@ export default function App(){
   if(me&&!me.terms_accepted_at)return <TermsGate onAccepted={loadMe}/>
   const socialEl=social&&me&&<Social me={me} online={online} unread={unread} dmTarget={dmTarget} onProfile={openProfile} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>
   const profileEl=profileUser&&me&&<ProfileView me={me} user={profileUser} currentRoomId={room?.id} onClose={()=>setProfileUser(null)} onJoinRoom={setRoom} onDm={openDm}/>
-  if(room&&me)return <><Room key={room.id} room={room} me={me} unreadTotal={unreadTotal} onProfile={openProfile} onLeave={()=>setRoom(null)}/>{socialEl}{profileEl}{walletEl}{toastEl}</>
-  const tab=on=>`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
-  return <div className="min-h-screen">
-    <header className="sticky top-0 z-30 glass px-4 py-3 flex items-center gap-3 flex-wrap">
-      <span className="flex items-center gap-2 mr-auto"><Logo size={34}/><span className="text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</span></span>
-      <button onClick={()=>setView('lobby')} className={tab(view==='lobby')}>Salas</button>
-      <button onClick={()=>setView('club')} className={view==='club'?'ultra rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}><Radio size={16}/>Club</button>
-      <button onClick={isGuest?requireAuth:()=>setModal('create')} className="neon text-white rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center"><Plus size={16}/>Criar Novo Grupo</button>
-      <button onClick={isGuest?requireAuth:()=>setModal('coffee')} className="gold rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center"><CoffeeIcon size={16}/>Café VIP / Ultra</button>
-      {me?.is_admin&&<button onClick={()=>setModal('admin')} className="ultra rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center"><Shield size={16}/>Admin · {online.length} online</button>}
-      {me&&<button onClick={()=>setModal('wallet')} title="Minha carteira: moedas, diamantes e missões diárias"
+  // Barra superior: fica visível também dentro da sala (compacta no
+  // celular). Clicar em qualquer item de navegação sai da sala antes
+  // (navTo) — só o botão de som não navega.
+  const tab=on=>`rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
+  const headerEl=<header className="sticky top-0 z-30 glass px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap shrink-0">
+      <button onClick={()=>navTo(()=>setView('lobby'))} title="Papo Global — voltar às salas"
+        className="flex items-center gap-2 mr-auto">
+        <Logo size={32}/><span className="hidden min-[480px]:inline text-lg sm:text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</span></button>
+      <button onClick={()=>navTo(()=>setView('lobby'))} className={tab(!room&&view==='lobby')}>Salas</button>
+      <button onClick={()=>navTo(()=>setView('club'))} className={!room&&view==='club'?'ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}><Radio size={16}/>Club</button>
+      <button onClick={()=>goShop()} className={!room&&view==='shop'
+        ?'rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center text-white bg-gradient-to-r from-fuchsia-600 to-pink-500'
+        :tab(false)}>🛍️ Loja</button>
+      <button onClick={isGuest?requireAuth:()=>navTo(()=>setModal('create'))} title="Criar Novo Grupo" className="neon text-white rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Plus size={16}/><span className="hidden md:inline">Criar Novo Grupo</span></button>
+      <button onClick={()=>goShop('vip')} title="Café VIP / Ultra" className="gold rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><CoffeeIcon size={16}/><span className="hidden lg:inline">Café VIP / Ultra</span></button>
+      {me?.is_admin&&<button onClick={()=>navTo(()=>setModal('admin'))} title="Painel admin" className="ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Shield size={16}/><span className="hidden md:inline">Admin · {online.length} online</span><span className="md:hidden">{online.length}</span></button>}
+      {me&&<button onClick={()=>navTo(()=>setModal('wallet'))} title="Minha carteira: moedas, diamantes e missões diárias"
         className="relative bg-amber-400/15 border border-amber-400/40 text-amber-200 rounded-xl px-3 py-2 text-sm font-extrabold flex gap-1 items-center">
         🪙 {wallet?.coins??'...'}{wallet&&!wallet.login_claimed_today&&<span className="absolute -top-1.5 -right-1.5 w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[11px] flex items-center justify-center animate-pulse">!</span>}</button>}
       <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className="bg-white/10 rounded-xl px-3 py-2 text-sm">{mudo?<VolumeX size={16}/>:<Volume2 size={16}/>}</button>
-      <button onClick={isGuest?requireAuth:()=>setSocial(!social)} title={isGuest?`${online.length} pessoa(s) online agora`:unreadTotal?`${unreadTotal} mensagem(ns) privada(s) não lida(s)`:'Social'} className="relative bg-white/10 rounded-xl px-3 py-2 text-sm flex gap-1 items-center"><Users size={16}/>{online.length}{!isGuest&&badge}</button>
+      <button onClick={isGuest?requireAuth:()=>navTo(()=>setSocial(s=>!s))} title={isGuest?`${online.length} pessoa(s) online agora`:unreadTotal?`${unreadTotal} mensagem(ns) privada(s) não lida(s)`:'Social'} className="relative bg-white/10 rounded-xl px-3 py-2 text-sm flex gap-1 items-center"><Users size={16}/>{online.length}{!isGuest&&badge}</button>
       {isGuest
-        ?<button onClick={()=>goAuth('in')} className="neon text-white rounded-xl px-4 py-2 text-sm font-bold">Entrar / Criar conta</button>
-        :<button onClick={()=>setModal('profile')} className="flex items-center gap-2"><Avatar p={me} size={38}/>{ultraActive(me)&&<span className="text-fuchsia-300">💎</span>}</button>}</header>
+        ?<button onClick={()=>goAuth('in')} className="neon text-white rounded-xl px-3 sm:px-4 py-2 text-sm font-bold">Entrar / Criar conta</button>
+        :<button onClick={()=>navTo(()=>setModal('profile'))} title="Meu perfil" className="flex items-center gap-2"><Avatar p={me} size={36}/>{ultraActive(me)&&<span className="text-fuchsia-300">💎</span>}</button>}</header>
+  const modalsEl=<>{socialEl}{profileEl}{walletEl}{toastEl}
+    {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={r=>{setModal(null);setRoom(r)}}/>}
+    {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
+    {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openShop={()=>goShop('vip')} openClub={()=>navTo(()=>setView('club'))}/>}</>
+  if(room&&me)return <div className="h-screen flex flex-col">{headerEl}
+    <div className="flex-1 min-h-0">
+      <Room key={room.id} room={room} me={me} unreadTotal={unreadTotal}
+        onProfile={openProfile} onLeave={()=>setRoom(null)} leaveRef={leaveRoomRef}/>
+    </div>{modalsEl}</div>
+  return <div className="min-h-screen">
+    {headerEl}
     {isGuest&&<div className="px-4 pt-4 max-w-6xl mx-auto"><div className="glass rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap text-sm">
       <span>👀 <b>Modo visitante:</b> você pode ver as salas, lives e quem está online. Para conversar por voz e vídeo, crie sua conta grátis.</span>
       <button onClick={()=>goAuth('up')} className="neon text-white rounded-xl px-4 py-2 font-bold ml-auto">Criar conta grátis</button></div></div>}
-    <ShoutBanner/>
+    {view!=='shop'&&<ShoutBanner/>}
     {view==='club'
-      ?<Club me={me} openCoffee={()=>setModal('coffee')} onRequireAuth={requireAuth} onProfile={openProfile}/>
+      ?<Club me={me} openShop={()=>goShop('vip')} onRequireAuth={requireAuth} onProfile={openProfile}/>
+      :view==='shop'
+      ?<Shop me={me} onRequireAuth={requireAuth} focus={shopFocus} onProfileChanged={loadMe}/>
       :<Lobby me={me} onJoin={setRoom} onRequireAuth={requireAuth} onProfile={openProfile}/>}
-    {socialEl}{profileEl}{walletEl}{toastEl}
-    {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={r=>{setModal(null);setRoom(r)}}/>}
-    {modal==='coffee'&&me&&<Coffee me={me} onClose={()=>setModal(null)} onDone={loadMe}/>}
-    {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
-    {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openCoffee={()=>setModal('coffee')} openClub={()=>setView('club')}/>}
+    {modalsEl}
     {promptAuth&&<div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={()=>setPromptAuth(false)}>
       <div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-sm space-y-4 text-center" onClick={e=>e.stopPropagation()}>
         <p className="text-4xl">🌎</p>
