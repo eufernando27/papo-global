@@ -138,19 +138,26 @@ function Stage({me,live,hosting,onExit}){
 }
 
 // Aba Club: todo mundo entra e assiste; só Ultra ativo abre live.
-export default function Club({me,openCoffee}){
-  const ultra=ultraActive(me)
+// Visitante (me=null) só vê a lista: assistir/seguir pede conta.
+export default function Club({me,openCoffee,onRequireAuth}){
+  const guest=!me,ultra=ultraActive(me)
   const [lives,setLives]=useState([]),[stage,setStage]=useState(null) // {live,hosting}
   const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
+  // Select explícito: visitante não tem acesso a peer_id (não entra na live).
+  const cols='id,host_id,title,active,started_at,ended_at'+(guest?'':',peer_id')
+    +',host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)'
   const load=async()=>{const since=new Date(Date.now()-12*3600e3).toISOString()
     const {data}=await supabase.from('lives')
-      .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)')
+      .select(cols)
       .eq('active',true).gte('started_at',since).order('started_at',{ascending:false})
     setLives(data||[])}
-  useEffect(()=>{load();const c=supabase.channel('club')
+  useEffect(()=>{load()
+    if(guest){const iv=setInterval(load,15000) // visitante atualiza por polling
+      return()=>clearInterval(iv)}
+    const c=supabase.channel('club')
     .on('postgres_changes',{event:'*',schema:'public',table:'lives'},load).subscribe()
     const iv=setInterval(load,30000)
-    return()=>{supabase.removeChannel(c);clearInterval(iv)}},[])
+    return()=>{supabase.removeChannel(c);clearInterval(iv)}},[guest])
 
   const startLive=async()=>{if(busy)return;setBusy(true);setErr('')
     const peer_id=`live-${me.id}-${Math.random().toString(36).slice(2,8)}`
@@ -178,12 +185,12 @@ export default function Club({me,openCoffee}){
             className="ultra rounded-xl px-5 py-3 font-bold flex gap-2 items-center disabled:opacity-40">
             <Radio size={18}/>{busy?'Abrindo...':'Entrar ao vivo'}</button>
         </div>
-      :<button onClick={openCoffee} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
+      :<button onClick={guest?()=>onRequireAuth?.():openCoffee} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
           💎 Virar Ultra e fazer lives — R$ 49,90/mês</button>}
       {err&&<p className="text-sm text-red-300 mt-2">{err}</p>}
     </div>
     {lives.length===0
-      ?<p className="text-gray-500">Nenhuma live agora. {ultra?'Seja o primeiro a entrar ao vivo!':'Volte daqui a pouco ou vire Ultra para transmitir.'}</p>
+      ?<p className="text-gray-500">Nenhuma live agora. {guest?'Volte daqui a pouco — ou crie sua conta grátis para participar das salas.':ultra?'Seja o primeiro a entrar ao vivo!':'Volte daqui a pouco ou vire Ultra para transmitir.'}</p>
       :<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {lives.map(l=><div key={l.id} className="glass rounded-2xl p-4 space-y-3 frame-galaxy">
           <div className="flex items-center gap-2"><span className="live-dot"/>
@@ -193,11 +200,13 @@ export default function Club({me,openCoffee}){
           <h3 className="font-bold text-lg">{l.title}</h3>
           <div className="flex items-center gap-2"><Avatar p={l.host} size={34}/>
             <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span>
-            <span className="ml-auto"><FollowButton meId={me.id} userId={l.host_id}/></span></div>
-          <button onClick={()=>setStage({live:l,hosting:l.host_id===me.id})}
+            <span className="ml-auto">{guest
+              ?<button onClick={()=>onRequireAuth?.()} className="text-xs rounded-full px-2.5 py-1 neon text-white font-bold">Seguir</button>
+              :<FollowButton meId={me.id} userId={l.host_id}/>}</span></div>
+          <button onClick={guest?()=>onRequireAuth?.():()=>setStage({live:l,hosting:l.host_id===me.id})}
             className="ultra w-full rounded-xl py-2.5 font-bold text-sm">
-            {l.host_id===me.id?'Voltar para minha live':'▶ Assistir'}</button>
-          {l.host_id===me.id&&<button onClick={async()=>{
+            {me&&l.host_id===me.id?'Voltar para minha live':'▶ Assistir'}</button>
+          {me&&l.host_id===me.id&&<button onClick={async()=>{
               if(!confirm('Finalizar e excluir esta live? Ela some do Club na hora.'))return
               await supabase.from('lives').delete().eq('id',l.id);load()}}
             className="w-full rounded-xl py-2 text-sm font-bold bg-white/5 hover:bg-red-900 flex gap-1 items-center justify-center">

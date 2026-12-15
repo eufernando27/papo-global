@@ -7,11 +7,13 @@ import Avatar from './Avatar'
 // trocando a cada 4 segundos, ao vivo via Realtime.
 export function ShoutBanner(){
   const [shouts,setShouts]=useState([]),[idx,setIdx]=useState(0)
-  const load=async()=>{const {data}=await supabase.from('site_shouts').select('*').eq('active',true)
+  // Select explícito: visitante lê gritos ativos, sem author_id.
+  const load=async()=>{const {data}=await supabase.from('site_shouts').select('id,message,active,created_at').eq('active',true)
     .order('created_at',{ascending:true});setShouts(data||[])}
   useEffect(()=>{load();const c=supabase.channel('shouts')
     .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load).subscribe()
-    return()=>supabase.removeChannel(c)},[])
+    const iv=setInterval(load,30000) // reserva p/ visitante (policy só de ativos)
+    return()=>{supabase.removeChannel(c);clearInterval(iv)}},[])
   useEffect(()=>{if(shouts.length<2)return
     const iv=setInterval(()=>setIdx(i=>(i+1)%shouts.length),4000)
     return()=>clearInterval(iv)},[shouts.length])
