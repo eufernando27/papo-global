@@ -3,6 +3,14 @@ import {supabase} from '../lib/supabase'
 import Logo from './Logo'
 import {TERMS_VERSION,TERMS_URL} from '../lib/terms'
 
+// Botões sociais escondidos por enquanto:
+// - Facebook: app da Meta não publicado (verificação da empresa pendente,
+//   Fernando optou por deixar assim em 15/12/2026) — público só via erro.
+// - Celular/SMS: provedor de SMS não ativado no Supabase (é pago).
+// Para reativar, basta mudar a flag p/ true (o código continua pronto).
+const MOSTRAR_FACEBOOK=false
+const MOSTRAR_CELULAR=false
+
 // Traduz os erros mais comuns do Supabase Auth p/ português.
 const erroPt=m=>{
   if(!m)return ''
@@ -13,7 +21,7 @@ const erroPt=m=>{
   if(s.includes('password should be'))return 'A senha precisa ter pelo menos 6 caracteres.'
   if(s.includes('rate limit')||s.includes('too many'))return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'
   if(s.includes('provider is not enabled')||s.includes('unsupported provider'))return 'Este login ainda não está ativado no Papo Global.'
-  if(s.includes('sms')||s.includes('phone'))return 'Login por celular ainda não está ativado. Use e-mail, Google ou Facebook.'
+  if(s.includes('sms')||s.includes('phone'))return 'Login por celular ainda não está ativado. Use e-mail ou Google.'
   if(s.includes('token has expired')||s.includes('invalid token')||s.includes('otp'))return 'Código inválido ou expirado. Peça um novo código.'
   if(s.includes('invalid email'))return 'Digite um e-mail válido.'
   return m}
@@ -78,7 +86,7 @@ export default function Auth({onGuest,initialMode='in'}){
     const fone=phone.replace(/[^\d+]/g,'')
     if(!/^\+\d{10,15}$/.test(fone))return setMsg('Digite o celular com DDI e DDD, ex: +55 27 99999-9999.')
     if(providers&&providers.phone===false)
-      return setMsg('Login por celular ainda não está ativado. Use e-mail, Google ou Facebook.')
+      return setMsg('Login por celular ainda não está ativado. Use e-mail ou Google.')
     setBusy(true)
     const {error}=await supabase.auth.signInWithOtp({phone:fone})
     setBusy(false)
@@ -144,9 +152,9 @@ export default function Auth({onGuest,initialMode='in'}){
     <div className="flex items-center gap-3 text-xs text-gray-500"><span className="flex-1 h-px bg-white/10"/>ou continue com<span className="flex-1 h-px bg-white/10"/></div>
     <div className="flex gap-2">
       <button type="button" onClick={()=>oauth('google')} className={socialBtn}><span className="font-extrabold text-base">G</span>Google</button>
-      <button type="button" onClick={()=>oauth('facebook')} className={socialBtn}><span className="font-extrabold text-base text-blue-400">f</span>Facebook</button>
+      {MOSTRAR_FACEBOOK&&<button type="button" onClick={()=>oauth('facebook')} className={socialBtn}><span className="font-extrabold text-base text-blue-400">f</span>Facebook</button>}
     </div>
-    {!phoneMode&&<button type="button" onClick={()=>{setPhoneMode(true);setMsg('')}}
+    {MOSTRAR_CELULAR&&!phoneMode&&<button type="button" onClick={()=>{setPhoneMode(true);setMsg('')}}
       className="w-full rounded-xl bg-white/10 hover:bg-white/20 py-3 font-bold text-sm">📱 Entrar com celular</button>}
     {onGuest&&<button type="button" onClick={onGuest}
       className="w-full rounded-xl border border-cyan-400/40 hover:bg-cyan-400/10 py-3 font-bold text-sm text-cyan-200">
