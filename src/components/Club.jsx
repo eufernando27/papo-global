@@ -6,6 +6,7 @@ import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
 import {GiftPicker,GiftOverlay} from './Gifts'
+import {somAlguemEntrou} from '../lib/sound'
 
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
 const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height=2
@@ -26,7 +27,7 @@ function Stage({me,live,hosting,onExit}){
   useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
 
-  useEffect(()=>{let dead=false;const c=R.current
+  useEffect(()=>{let dead=false;const c=R.current;c.presenceDesde=Date.now()
     const ch=supabase.channel('club-live-'+live.id,{config:{broadcast:{self:true},presence:{key:me.id}}})
       .on('broadcast',{event:'chat'},({payload})=>setMsgs(m=>[...m.slice(-99),payload]))
       .on('broadcast',{event:'gift'},({payload})=>{setGiftFx(payload)
@@ -34,6 +35,10 @@ function Stage({me,live,hosting,onExit}){
         setMsgs(m=>[...m.slice(-99),{name:'🎁 Presente',host:true,
           text:`${payload.fromName} enviou ${payload.emoji} para ${payload.toName}!`}])})
       .on('presence',{event:'sync'},()=>setViewers(Math.max(0,Object.keys(ch.presenceState()).length-1)))
+      // Host ouve o sino quando um espectador novo entra na live
+      // (carência inicial p/ não tocar por quem já estava assistindo).
+      .on('presence',{event:'join'},({key})=>{
+        if(hosting&&key!==me.id&&Date.now()-c.presenceDesde>3000)somAlguemEntrou()})
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
       .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},

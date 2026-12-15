@@ -27,7 +27,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [watchId,setWatchId]=useState(null),[ytOpen,setYtOpen]=useState(false)
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState(''),[conn,setConn]=useState(null)
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
-  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([])
+  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([]),knownRef=useRef(null)
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content,system:true})
@@ -51,6 +51,12 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       .order('created_at',{ascending:false});setBans(data||[])}
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));peopleRef.current=list;setPeople(list)
+    // Sino quando outra pessoa entra (não eu, não na lista inicial):
+    // compara com quem já estava na sala na carga anterior.
+    if(knownRef.current===null)knownRef.current=new Set(list.map(p=>p.user_id))
+    else{const novos=list.filter(p=>p.user_id!==me.id&&!knownRef.current.has(p.user_id))
+      knownRef.current=new Set(list.map(p=>p.user_id))
+      if(novos.length&&joined.current&&!leftRef.current)somAlguemEntrou()}
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
   // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);
@@ -76,8 +82,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
         setMsgs(m=>m.some(x=>x.id===p.new.id)?m:[...m,p.new])
-        if(p.new.user_id!==me.id){if(p.new.system){if(p.new.content?.includes('entrou na sala'))somAlguemEntrou()}
-          else somMensagem()}})
+        if(p.new.user_id!==me.id&&!p.new.system)somMensagem()})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_bans',filter:`room_id=eq.${room.id}`},p=>{
         if(p.new?.user_id===me.id&&(p.eventType==='INSERT'||p.eventType==='UPDATE'))forcedLeave(p.new)
         loadBans()})
