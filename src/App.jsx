@@ -10,7 +10,7 @@ import ProfileView from './components/ProfileView'
 import Avatar from './components/Avatar'
 import Logo from './components/Logo'
 import {ShoutBanner,AdminPanel} from './components/Admin'
-import {initSom,somDm,somMudo,setSomMudo} from './lib/sound'
+import {initSom,somDm,somMudo,setSomMudo,somDiamantes,somCurtidaRecebida,somSeguidorNovo} from './lib/sound'
 import {CreateRoom,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
 import Shop from './components/Shop'
@@ -78,6 +78,10 @@ export default function App(){
         if(dmPeerRef.current===p.new.sender_id)return // conversa aberta: Social marca lida
         setUnread(u=>({...u,[p.new.sender_id]:(u[p.new.sender_id]||0)+1}));somDm()})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'dm_messages',filter:`recipient_id=eq.${me.id}`},load)
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'profile_likes',filter:`profile_id=eq.${me.id}`},
+        p=>{if(p.new.liker_id!==me.id)somCurtidaRecebida()})
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'friendships',filter:`followed_id=eq.${me.id}`},
+        p=>{if(p.new.follower_id!==me.id)somSeguidorNovo()})
       .subscribe()
     return()=>supabase.removeChannel(ch)},[me?.id])
   // Carteira 🪙💎: saldo no cabeçalho, ao vivo (presente recebido atualiza).
@@ -93,8 +97,9 @@ export default function App(){
     const ch=supabase.channel('wallet-'+me.id)
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'wallets',
         filter:`user_id=eq.${me.id}`},p=>{
-        if(diamondsRef.current!==null&&p.new.diamonds>diamondsRef.current)
-          setToast(`💎 +${p.new.diamonds-diamondsRef.current} diamantes! Alguém te presenteou 🎁`)
+        if(diamondsRef.current!==null&&p.new.diamonds>diamondsRef.current){
+          somDiamantes()
+          setToast(`💎 +${p.new.diamonds-diamondsRef.current} diamantes! Alguém te presenteou 🎁`)}
         diamondsRef.current=p.new.diamonds
         setWallet(w=>({coins:p.new.coins,diamonds:p.new.diamonds,
           paid_coins:p.new.paid_coins,free_coins:p.new.coins-(p.new.paid_coins||0),
