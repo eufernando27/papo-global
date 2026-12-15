@@ -7,6 +7,7 @@ import Club from './components/Club'
 import Room from './components/Room'
 import Social from './components/Social'
 import Avatar from './components/Avatar'
+import Logo from './components/Logo'
 import {ShoutBanner,AdminPanel} from './components/Admin'
 import {initSom,somDm,somMudo,setSomMudo} from './lib/sound'
 import {CreateRoom,Coffee,Profile} from './components/Modals'
@@ -48,7 +49,7 @@ export default function App(){
   const tab=on=>`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
   return <div className="min-h-screen">
     <header className="sticky top-0 z-30 glass px-4 py-3 flex items-center gap-3 flex-wrap">
-      <span className="text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent mr-auto">🌎 Papo Global</span>
+      <span className="flex items-center gap-2 mr-auto"><Logo size={34}/><span className="text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</span></span>
       <button onClick={()=>setView('lobby')} className={tab(view==='lobby')}>Salas</button>
       <button onClick={()=>setView('club')} className={view==='club'?'ultra rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}><Radio size={16}/>Club</button>
       <button onClick={()=>setModal('create')} className="neon text-white rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center"><Plus size={16}/>Criar Novo Grupo</button>
