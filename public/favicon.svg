@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#00e5ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#ff00c8"/>
+</linearGradient>
+<clipPath id="c"><circle cx="50" cy="46" r="38"/></clipPath>
+<clipPath id="h"><path clip-rule="evenodd" d="M0 0h100v100H0ZM13 62a23 14 0 1 0 46 0a23 14 0 1 0 -46 0ZM25 73L21 87l16-11ZM44 71a22 13.5 0 1 0 44 0a22 13.5 0 1 0 -44 0ZM75 82l12 11-4-14Z"/></clipPath>
+</defs>
+<g clip-path="url(#h)"><g stroke="url(#g)" stroke-width="4.4" stroke-linecap="round">
+<circle cx="50" cy="46" r="38"/>
+<g clip-path="url(#c)">
+<ellipse cx="50" cy="46" rx="14" ry="38"/><ellipse cx="50" cy="46" rx="27" ry="38"/>
+<line x1="50" y1="8" x2="50" y2="84"/>
+<path d="M12 30q38 10 76 0"/><path d="M12 46h76"/><path d="M12 62q38-10 76 0"/>
+</g></g></g>
+<g stroke="url(#g)" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round" fill="none"><ellipse cx="36" cy="62" rx="23" ry="14"/><path d="M25 73L21 87l16-11"/><ellipse cx="66" cy="71" rx="22" ry="13.5"/><path d="M75 82l12 11-4-14"/></g>
+</svg>
