@@ -22,15 +22,16 @@ export default function App(){
   const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
   const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null)
   const [shopFocus,setShopFocus]=useState(null)
-  const [lobbyOpen,setLobbyOpen]=useState(false),[shopOverlay,setShopOverlay]=useState(null)
+  const [lobbyOpen,setLobbyOpen]=useState(false)
   const diamondsRef=useRef(null)
   const leaveRoomRef=useRef(null) // Room registra o leave() aqui
   // Barra superior DENTRO da sala (regra do Fernando):
   // - painéis que abrem/minimizam (carteira, perfil, social, criar
-  //   grupo, Café VIP, admin e Salas) abrem POR CIMA da sala, sem
-  //   sair — fechar volta p/ sala e o áudio continua;
-  // - só Club e Loja (páginas cheias) saem da sala ao clicar.
-  const leaveTo=async fn=>{setLobbyOpen(false);setShopOverlay(null)
+  //   grupo, admin e Salas) abrem POR CIMA da sala, sem sair —
+  //   fechar volta p/ sala e o áudio continua;
+  // - Club, Loja e Café VIP/Ultra (páginas cheias) saem da sala
+  //   ao clicar (Café abre a Loja na seção VIP).
+  const leaveTo=async fn=>{setLobbyOpen(false)
     if(room&&leaveRoomRef.current)
       await Promise.race([leaveRoomRef.current(),
         new Promise(r=>setTimeout(r,3000))]) // não trava a navegação
@@ -38,7 +39,7 @@ export default function App(){
   const goShop=section=>leaveTo(()=>{setShopFocus({section,ts:Date.now()});setView('shop')})
   const goClub=()=>leaveTo(()=>setView('club'))
   const openSalas=()=>room?setLobbyOpen(true):setView('lobby')
-  const openCafe=()=>room?setShopOverlay('vip'):goShop('vip')
+  const openCafe=()=>{setModal(null);goShop('vip')}
   // Trocar de sala pelo painel Salas (ou criar grupo estando numa):
   // sai da atual de verdade e entra na nova.
   const switchRoom=r=>{setLobbyOpen(false);setModal(null)
@@ -65,7 +66,7 @@ export default function App(){
     return()=>{supabase.removeChannel(ch);setOnline([])}},[isGuest])
 
   useEffect(()=>initSom(),[])
-  useEffect(()=>{if(!room){setLobbyOpen(false);setShopOverlay(null)}},[room])
+  useEffect(()=>{if(!room)setLobbyOpen(false)},[room])
   // Badge vermelho de DM não lida: contagem por remetente, ao vivo.
   useEffect(()=>{if(!me)return
     const load=async()=>{const {data}=await supabase.from('dm_messages')
@@ -122,7 +123,7 @@ export default function App(){
   const socialEl=social&&me&&<Social me={me} online={online} unread={unread} dmTarget={dmTarget} onProfile={openProfile} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>
   const profileEl=profileUser&&me&&<ProfileView me={me} user={profileUser} currentRoomId={room?.id} onClose={()=>setProfileUser(null)} onJoinRoom={switchRoom} onDm={openDm}/>
   // Barra superior: visível também dentro da sala (compacta no
-  // celular). Painéis abrem por cima sem sair; só Club/Loja saem.
+  // celular). Painéis abrem por cima sem sair; Club/Loja/Café saem.
   const tab=on=>`rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
   const headerEl=<header className="sticky top-0 z-30 glass px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap shrink-0">
       <button onClick={openSalas} title="Papo Global — ver as salas"
@@ -151,9 +152,7 @@ export default function App(){
     {children}</div>
   const lobbyOverlayEl=lobbyOpen&&room&&me&&overlayShell('Salas',()=>setLobbyOpen(false),
     <Lobby me={me} onJoin={switchRoom} onRequireAuth={requireAuth} onProfile={openProfile}/>)
-  const shopOverlayEl=shopOverlay&&room&&me&&overlayShell('☕ Café VIP / Ultra',()=>setShopOverlay(null),
-    <Shop me={me} onRequireAuth={requireAuth} focus={{section:shopOverlay,ts:1}} onProfileChanged={loadMe}/>)
-  const modalsEl=<>{lobbyOverlayEl}{shopOverlayEl}{socialEl}{profileEl}{walletEl}{toastEl}
+  const modalsEl=<>{lobbyOverlayEl}{socialEl}{profileEl}{walletEl}{toastEl}
     {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={switchRoom}/>}
     {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
     {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openShop={openCafe} openClub={goClub}/>}</>
