@@ -157,7 +157,7 @@ function Stage({me,live,hosting,onExit}){
 
 // Aba Club: todo mundo entra e assiste; só Ultra ativo abre live.
 // Visitante (me=null) só vê a lista: assistir/seguir pede conta.
-export default function Club({me,openCoffee,onRequireAuth,onProfile}){
+export default function Club({me,openShop,onRequireAuth,onProfile}){
   const guest=!me,ultra=ultraActive(me)
   const [lives,setLives]=useState([]),[stage,setStage]=useState(null) // {live,hosting}
   const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
@@ -203,7 +203,7 @@ export default function Club({me,openCoffee,onRequireAuth,onProfile}){
             className="ultra rounded-xl px-5 py-3 font-bold flex gap-2 items-center disabled:opacity-40">
             <Radio size={18}/>{busy?'Abrindo...':'Entrar ao vivo'}</button>
         </div>
-      :<button onClick={guest?()=>onRequireAuth?.():openCoffee} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
+      :<button onClick={guest?()=>onRequireAuth?.():openShop} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
           💎 Virar Ultra e fazer lives — R$ 49,90/mês</button>}
       {err&&<p className="text-sm text-red-300 mt-2">{err}</p>}
     </div>

@@ -1,13 +1,14 @@
 import {useEffect,useState} from 'react'
-import {X,Wallet as WalletIcon,Check} from 'lucide-react'
-import {supabase,EFFECTS,vipOrUltra,expiryText} from '../lib/supabase'
-import {MISSIONS,EARN_RULES,claimMission,reasonLabel,COIN_PACKS,buyCoins,buyWithStripe,
-  WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal,
-  SHOP_ITEMS,buyShopItem,coinToast}
+import {X,Wallet as WalletIcon,Check,ShoppingBag} from 'lucide-react'
+import {supabase,EFFECTS,vipActive,vipOrUltra,ultraActive,expiryText,fxClass}
+  from '../lib/supabase'
+import {MISSIONS,EARN_RULES,claimMission,reasonLabel,giftMeta,
+  WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal}
   from '../lib/coins'
 
-// Carteira 🪙💎: saldo (compradas x grátis), diamantes (sacáveis x total),
-// comprar pacotes via Pix, sacar diamantes, missões diárias, extrato.
+// Carteira 🪙💎 — só o básico: saldo, o que a pessoa já tem, missões
+// (com bônus diário), saque de diamantes e extrato. Comprar VIP/Ultra,
+// pacotes e itens da lojinha fica na aba Loja 🛍️ (botão "Abrir Loja").
 const todaySP=()=>new Date().toLocaleDateString('en-CA',
   {timeZone:'America/Sao_Paulo'}) // YYYY-MM-DD no fuso de SP (igual ao servidor)
 
@@ -18,11 +19,12 @@ const MISSION_HINT={
   send_gift:'Envie um presente p/ um VIP/Ultra 🎁',
 }
 
-export default function Wallet({me,onClose}){
+export default function Wallet({me,onClose,onOpenShop}){
   const [w,setW]=useState(null),[claimed,setClaimed]=useState({})
   const [ledger,setLedger]=useState([]),[busy,setBusy]=useState('')
   const [hint,setHint]=useState({})
   const [withdrawals,setWithdrawals]=useState([])
+  const [giftStats,setGiftStats]=useState(null)
   const [wdDiamonds,setWdDiamonds]=useState(''),[pixKey,setPixKey]=useState('')
   const [wdErr,setWdErr]=useState(''),[wdOk,setWdOk]=useState('')
 
@@ -39,6 +41,8 @@ export default function Wallet({me,onClose}){
     setW(wallet)
     setClaimed(Object.fromEntries((missions||[]).map(m=>[m.mission_key,true])))
     setLedger(rows||[]);setWithdrawals(wds||[])
+    supabase.rpc('get_gift_stats',{p_user:me.id})
+      .then(({data})=>setGiftStats(data))
   }
   useEffect(()=>{load()},[])
 
@@ -54,40 +58,6 @@ export default function Wallet({me,onClose}){
       setHint(h=>({...h,[key]:MISSION_HINT[key]||'Ainda não cumprida'}))
     }
   }
-
-  // Lojinha 🛍️: status local (atualiza com a resposta da RPC)
-  const vip=vipOrUltra(me)
-  const [shopFx,setShopFx]=useState(me.nick_effect&&me.nick_effect!==''
-    ?me.nick_effect:'glitter')
-  const [shoutText,setShoutText]=useState('')
-  const [shopErr,setShopErr]=useState(''),[shopOk,setShopOk]=useState('')
-  const [shop,setShop]=useState({nick_effect_until:me.nick_effect_until,
-    frame_until:me.frame_until,photo_unlocked:!!me.photo_unlocked})
-  const shopActive=d=>!!d&&new Date(d)>new Date()
-  const buyItem=async item=>{
-    if(busy)return
-    const meta=SHOP_ITEMS.find(x=>x.key===item)
-    const arg=item==='nick_effect'?shopFx:item==='shout'?shoutText.trim():null
-    if(item==='shout'&&!arg)return setShopErr('Escreva a mensagem do grito 📣')
-    if(!confirm(`Comprar "${meta.label}" por ${meta.price} 🪙?`))return
-    setBusy('shop:'+item);setShopErr('');setShopOk('')
-    try{const d=await buyShopItem(item,arg)
-      setShop({nick_effect_until:d.nick_effect_until,
-        frame_until:d.frame_until,photo_unlocked:!!d.photo_unlocked})
-      if(item==='shout')setShoutText('')
-      setShopOk(item==='shout'?'📣 Grito publicado no banner da home!'
-        :item==='photo_unlock'?'📷 Foto liberada para sempre!'
-        :`✅ ${meta.label} ativado ${expiryText(item==='nick_effect'
-          ?d.nick_effect_until:d.frame_until)}!`)
-      coinToast(`🛍️ ${meta.label} comprado!`)
-      load()
-    }catch(e){setShopErr(e.message)}
-    setBusy('')}
-
-  const [payMethod,setPayMethod]=useState('mp') // 'mp' (Pix) | 'stripe' (internacional)
-  const buy=async plan=>{if(busy)return;setBusy(plan);setWdErr('')
-    try{await (payMethod==='stripe'?buyWithStripe:buyCoins)(plan)}
-    catch(e){setBusy('');setWdErr(e.message)}}
 
   // Anti-chargeback: só o diamante maturado (+7 dias do presente) saca agora.
   const cashable=w?.diamonds_matured??w?.diamonds_cashable??0
@@ -110,6 +80,20 @@ export default function Wallet({me,onClose}){
       setWdDiamonds('');load()
     }catch(e){setWdErr(e.message)}
     setBusy('')}
+
+  // O que a pessoa já tem 🎒
+  const vip=vipOrUltra(me),ultra=ultraActive(me)
+  const fxLabel=EFFECTS.find(f=>f.id===me.nick_effect)?.label
+  const fxUntil=me.nick_effect_until&&new Date(me.nick_effect_until)>new Date()
+    ?me.nick_effect_until:null
+  const frameUntil=me.frame_until&&new Date(me.frame_until)>new Date()
+    ?me.frame_until:null
+  const own=(emoji,label,value)=>
+    <div className="flex items-center gap-3 text-sm">
+      <span className="text-xl w-7 text-center">{emoji}</span>
+      <span className="flex-1 text-gray-300">{label}</span>
+      <span className="text-right font-bold">{value}</span>
+    </div>
 
   return <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
     <div className="glass bg-[#0B0F19] rounded-3xl w-full max-w-md max-h-[92vh] overflow-auto"
@@ -139,9 +123,47 @@ export default function Wallet({me,onClose}){
             ?<>🔥 Sequência de <b>{w.streak} dia{w.streak>1?'s':''}</b> — entre todo dia p/ manter!</>
             :'🔥 Resgate o bônus diário e comece sua sequência!'}
         </p>
+        <button onClick={onOpenShop}
+          className="mt-4 w-full rounded-2xl py-3.5 font-extrabold text-white bg-gradient-to-r from-fuchsia-600 to-pink-500 hover:opacity-90 flex items-center justify-center gap-2">
+          <ShoppingBag size={19}/>Abrir Loja 🛍️
+          <span className="font-normal text-sm opacity-90">
+            VIP · Ultra · moedas · lojinha</span></button>
       </div>
 
       <div className="px-6 pb-6 space-y-5">
+        <section className="space-y-2">
+          <h3 className="font-bold">🎒 O que você já tem</h3>
+          <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-2.5">
+            {own(ultra?'💎':vip?'☕':'🆓','Plano',
+              ultra?<span className="text-fuchsia-300">Ultra {expiryText(me.ultra_until)}</span>
+              :vipActive(me)?<span className="text-amber-300">Café VIP {expiryText(me.vip_until)}</span>
+              :<span className="text-gray-400">Membro grátis</span>)}
+            {own('✨','Efeito no nick',
+              vip?<span className={fxClass(me.nick_effect)}>{fxLabel||'Nenhum escolhido'}</span>
+              :fxUntil?<span className={fxClass(me.nick_effect)}>
+                {fxLabel} · {expiryText(fxUntil)}</span>
+              :<span className="text-gray-500">Nenhum</span>)}
+            {own('🖼️','Moldura de sala',
+              vip?<span className="text-emerald-300">Inclusa no plano</span>
+              :frameUntil?<span className="text-emerald-300">Ativa {expiryText(frameUntil)}</span>
+              :<span className="text-gray-500">Nenhuma</span>)}
+            {own('📷','Troca de foto',
+              me.photo_unlocked?<span className="text-emerald-300">Liberada para sempre ✅</span>
+              :vip?<span className="text-emerald-300">Liberada pelo plano</span>
+              :<span className="text-gray-500">20 curtidas ou lojinha</span>)}
+            {own('🎁','Presentes recebidos',
+              giftStats?<>{giftStats.gifts_received} · 💎 {giftStats.diamonds}</>
+              :'...')}
+            {giftStats?.by_gift?.length>0&&
+              <div className="flex flex-wrap gap-1.5 pl-10">
+                {giftStats.by_gift.slice(0,8).map(g=>
+                  <span key={g.gift_key}
+                    className="text-xs bg-white/5 border border-white/10 rounded-full px-2 py-0.5">
+                    {giftMeta(g.gift_key).emoji} ×{g.n}</span>)}
+              </div>}
+          </div>
+        </section>
+
         <section className="space-y-2">
           <h3 className="font-bold">✅ Missões de hoje</h3>
           {MISSIONS.map(m=>{const done=claimed[m.key]
@@ -164,99 +186,18 @@ export default function Wallet({me,onClose}){
               {hint[m.key]&&!done&&<p className="text-xs text-amber-300 mt-1.5 ml-11">
                 {hint[m.key]}</p>}
             </div>})}
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="font-bold">🪙 Como ganhar moedas</h3>
-          <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-1.5 text-sm">
-            {EARN_RULES.map((r,i)=><div key={i} className="flex justify-between gap-2">
-              <span>{r.emoji} {r.text}</span>
-              <b className="text-amber-300 whitespace-nowrap">{r.reward}</b></div>)}
-            <p className="text-xs text-gray-500 pt-1">Moedas ganhas estudando servem
-              p/ presentear. Quem recebe (Café VIP / Ultra) acumula diamantes 💎.</p>
-          </div>
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="font-bold">🛍️ Lojinha de moedas</h3>
-          <p className="text-xs text-gray-500">Gaste as moedas que você ganha
-            estudando em vantagens para você — sem precisar ser VIP.
-            Moedas grátis são gastas primeiro.</p>
-          {SHOP_ITEMS.map(it=>{
-            const owned=it.key==='photo_unlock'&&shop.photo_unlocked
-            const included=vip&&(it.key==='nick_effect'||it.key==='room_frame')
-            const until=it.key==='nick_effect'?shop.nick_effect_until
-              :it.key==='room_frame'?shop.frame_until:null
-            const afford=(w?.coins??0)>=it.price
-            return <div key={it.key}
-              className="rounded-2xl bg-white/5 border border-fuchsia-400/20 p-3 space-y-2">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">{it.emoji}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm">{it.label}</div>
-                  <div className="text-xs text-gray-400">{it.desc}</div>
-                  {owned&&<div className="text-xs text-emerald-300 font-bold">
-                    ✅ Já liberada para sempre</div>}
-                  {!owned&&shopActive(until)&&<div className="text-xs text-emerald-300 font-bold">
-                    ✅ Ativo {expiryText(until)} — comprar de novo soma +7 dias</div>}
-                  {included&&<div className="text-xs text-amber-300">
-                    ☕ Já incluso no seu Café VIP / Ultra</div>}
-                </div>
-                <button onClick={()=>buyItem(it.key)}
-                  disabled={!!busy||owned||included||!afford}
-                  className="neon text-white rounded-xl px-3 py-2 text-sm font-bold whitespace-nowrap disabled:opacity-40">
-                  {busy==='shop:'+it.key?'...':`${it.price} 🪙`}</button>
-              </div>
-              {it.key==='nick_effect'&&!included&&
-                <select value={shopFx} onChange={e=>setShopFx(e.target.value)}
-                  className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-fuchsia-400 text-sm">
-                  {EFFECTS.filter(f=>f.id).map(f=><option key={f.id} value={f.id}
-                    className="text-black">Efeito: {f.label}</option>)}
-                </select>}
-              {it.key==='shout'&&
-                <div>
-                  <input value={shoutText} maxLength={120}
-                    onChange={e=>setShoutText(e.target.value)}
-                    placeholder="Sua mensagem p/ o banner da home 📣"
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-fuchsia-400 text-sm"/>
-                  <p className="text-[11px] text-gray-500 mt-1 text-right">
-                    {shoutText.length}/120 · aparece como "{me.display_name}: sua mensagem"</p>
-                </div>}
-              {!afford&&!owned&&!included&&<p className="text-xs text-amber-300">
-                Faltam {(it.price-(w?.coins??0)).toLocaleString('pt-BR')} 🪙 —
-                jogue, cumpra missões ou compre um pacote abaixo.</p>}
-            </div>})}
-          {shopErr&&<p className="text-sm text-red-300">{shopErr}</p>}
-          {shopOk&&<p className="text-sm text-emerald-300">{shopOk}</p>}
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="font-bold">💳 Comprar moedas</h3>
-          <div className="flex gap-2">
-            <button onClick={()=>setPayMethod('mp')}
-              className={`flex-1 rounded-xl border px-2 py-2 text-xs font-bold ${payMethod==='mp'?'border-cyan-400 bg-cyan-400/10':'border-white/10 bg-white/5 text-gray-400'}`}>
-              🇧🇷 Pix / cartão (Mercado Pago)</button>
-            <button onClick={()=>setPayMethod('stripe')}
-              className={`flex-1 rounded-xl border px-2 py-2 text-xs font-bold ${payMethod==='stripe'?'border-violet-400 bg-violet-400/10':'border-white/10 bg-white/5 text-gray-400'}`}>
-              💳 Cartão internacional (Stripe)</button>
-          </div>
-          <div className="flex gap-2">
-            {COIN_PACKS.map(p=><button key={p.plan} onClick={()=>buy(p.plan)}
-              disabled={!!busy}
-              className="flex-1 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3 text-center hover:border-amber-300 disabled:opacity-50">
-              {p.tag&&<div className="text-[10px] font-bold text-amber-300">{p.tag}</div>}
-              <div className="text-xl font-extrabold text-amber-300">
-                🪙 {p.coins.toLocaleString('pt-BR')}</div>
-              <div className="font-bold text-sm">{busy===p.plan?'Abrindo...':p.price}</div>
-              <div className="text-[10px] text-gray-500">{p.per}</div>
-            </button>)}
-          </div>
-          <p className="text-xs text-gray-500">{payMethod==='stripe'
-            ?'Pagamento via Stripe: cartão de qualquer país, Apple Pay e Google Pay (valor convertido na tela do Stripe).'
-            :'Pagamento via Mercado Pago (Pix ou cartão).'}
-            {' '}As moedas caem na carteira automaticamente após a aprovação.
-            Moedas compradas são gastas primeiro ao presentear — e são elas que
-            geram diamantes sacáveis para quem recebe. 🎁</p>
+          <details className="rounded-2xl bg-white/5 border border-white/10 p-3">
+            <summary className="font-bold text-sm cursor-pointer">
+              🪙 Como ganhar moedas</summary>
+            <div className="space-y-1.5 text-sm mt-2">
+              {EARN_RULES.map((r,i)=><div key={i} className="flex justify-between gap-2">
+                <span>{r.emoji} {r.text}</span>
+                <b className="text-amber-300 whitespace-nowrap">{r.reward}</b></div>)}
+              <p className="text-xs text-gray-500 pt-1">Moedas ganhas estudando
+                servem p/ presentear e p/ lojinha. Quem recebe (Café VIP /
+                Ultra) acumula diamantes 💎.</p>
+            </div>
+          </details>
         </section>
 
         <section className="space-y-2">

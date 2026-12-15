@@ -1,8 +1,7 @@
 import {useEffect,useState} from 'react'
-import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
-import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,effectActive,frameActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
+import {X,Lock,Radio,Heart,Users} from 'lucide-react'
+import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,effectActive,frameActive,fxClass,frameClass,sha256,LIKE_GOAL,expiryText} from '../lib/supabase'
 import {compressAvatar,compressCover} from '../lib/image'
-import {buyWithStripe} from '../lib/coins'
 import Avatar from './Avatar'
 const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-auto">
   <div className="flex justify-between items-center"><h2 className="text-xl font-bold">{title}</h2><button onClick={onClose}><X/></button></div>{children}</div></div>
@@ -46,50 +45,7 @@ export function CreateRoom({me,onClose,onCreated}){
     <button onClick={go} disabled={busy} className="neon w-full rounded-xl py-3 font-bold disabled:opacity-40">{busy?'Criando...':'Criar e entrar'}</button></Shell>
 }
 
-const VIP_PERKS=['Selo VIP ★','Efeitos no nick (glitter, rainbow, neon, ouro, fogo)','Trocar nome e foto de perfil quando quiser','Membro grátis: foto liberada para sempre ao atingir 20 curtidas ❤️','Moldura dourada no avatar e no chat','Sua sala fixada no topo do lobby','Sala privada com senha','Salas com até 30 pessoas','Foto de capa, tema e moldura animada da sala']
-const ULTRA_PERKS=['Tudo do Café VIP','💎 Selo Ultra exclusivo','🎥 Fazer lives no Club (só Ultra transmite)','Painel de live no seu perfil','Chat ao vivo com seus espectadores']
-
-export function Coffee({me,onClose}){
-  const vip=vipOrUltra(me),ultra=ultraActive(me),forever=isPermanent(me.vip_until)&&isPermanent(me.ultra_until)
-  const [plan,setPlan]=useState(ultra?'ultra':'vip'),[busy,setBusy]=useState(''),[err,setErr]=useState('')
-  const buy=async()=>{if(busy)return;setBusy('mp');setErr('')
-    const {data,error}=await supabase.functions.invoke('create-checkout',{body:{plan}})
-    if(error||!data?.init_point){setBusy('');return setErr('Não consegui abrir o pagamento. Tente de novo em instantes.')}
-    window.location.href=data.init_point}
-  const buyStripe=async()=>{if(busy)return;setBusy('stripe');setErr('')
-    try{await buyWithStripe(plan)}catch(e){setBusy('');setErr(e.message)}}
-  const card=on=>`flex-1 rounded-2xl border p-3 text-left space-y-1 ${on?'border-fuchsia-400 bg-fuchsia-400/10':'border-white/10 bg-white/5'}`
-  return <Shell title="☕ Café VIP / 💎 Ultra" onClose={onClose}>
-    <p className="text-gray-300 text-sm">Apoie o projeto e desbloqueie por <b>30 dias</b>:</p>
-    <div className="flex gap-2">
-      <button onClick={()=>setPlan('vip')} className={card(plan==='vip')}>
-        <b className="text-amber-300">☕ Café VIP</b>
-        <div className="text-xl font-extrabold">R$ 19,90</div>
-        <div className="text-xs text-gray-400">/ 30 dias</div></button>
-      <button onClick={()=>setPlan('ultra')} className={card(plan==='ultra')}>
-        <b className="text-fuchsia-300">💎 Ultra</b>
-        <div className="text-xl font-extrabold">R$ 49,90</div>
-        <div className="text-xs text-gray-400">/ 30 dias · inclui VIP + lives</div></button>
-    </div>
-    <ul className="space-y-2 text-sm">{(plan==='ultra'?ULTRA_PERKS:VIP_PERKS).map(b=><li key={b} className="flex gap-2"><Star size={16} className={`${plan==='ultra'?'text-fuchsia-300':'text-amber-400'} shrink-0`}/>{b}</li>)}</ul>
-    {forever
-      ?<p className="text-amber-300 text-center font-bold">👑 Você já tem VIP e Ultra para sempre ♾️</p>
-      :ultra
-      ?<p className="text-fuchsia-200 text-center text-sm">Você já é Ultra 💎{me.ultra_until&&` Válido ${expiryText(me.ultra_until)}.`}</p>
-      :vip&&<p className="text-amber-300 text-center text-sm">Você já é VIP 🎉{me.vip_until&&` Válido ${expiryText(me.vip_until)}.`}</p>}
-    {!forever&&<><button onClick={buy} disabled={!!busy} className={`${plan==='ultra'?'ultra':'gold'} w-full rounded-xl py-3 font-bold disabled:opacity-40`}>
-      {busy==='mp'?'Redirecionando ao Mercado Pago...'
-        :plan==='ultra'?(ultra?'Renovar Ultra +30 dias — R$ 49,90':'Virar Ultra — R$ 49,90')
-        :(vip?'Renovar VIP +30 dias — R$ 19,90':'Comprar Café VIP — R$ 19,90')}</button>
-    <button onClick={buyStripe} disabled={!!busy}
-      className="w-full rounded-xl py-3 font-bold border border-violet-400/50 bg-violet-400/10 hover:bg-violet-400/20 disabled:opacity-40">
-      {busy==='stripe'?'Redirecionando ao Stripe...'
-        :`💳 Cartão internacional (Stripe) — ${plan==='ultra'?'R$ 49,90':'R$ 19,90'}`}</button>
-    {err&&<p className="text-sm text-red-300 text-center">{err}</p>}
-    <p className="text-xs text-gray-500 text-center">🇧🇷 Brasil: Mercado Pago (Pix ou cartão). 🌎 Exterior: Stripe (cartão internacional, Apple Pay, Google Pay). Ativação automática após a aprovação.</p></>}</Shell>
-}
-
-export function Profile({me,onClose,onDone,openCoffee,openClub}){
+export function Profile({me,onClose,onDone,openShop,openClub}){
   const vip=vipOrUltra(me),ultra=ultraActive(me)
   const [name,setName]=useState(me.display_name),[effect,setEffect]=useState(me.nick_effect||''),[busy,setBusy]=useState(false)
   const [likes,setLikes]=useState(null),[fans,setFans]=useState(0),[following,setFollowing]=useState(0)
@@ -137,13 +93,13 @@ export function Profile({me,onClose,onDone,openCoffee,openClub}){
           <button onClick={async()=>{const {error}=await supabase.from('profiles').update({nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}} className="neon w-full rounded-xl py-3 font-bold">Salvar efeito</button>
           <p className="text-sm text-gray-400 text-center">Trocar o nome continua exclusivo do Café VIP.</p></>
         :<p className="text-sm text-gray-400 text-center">Nome e efeitos no nick são do Café VIP — ou compre 7 dias de efeito na lojinha de moedas 🛍️</p>}
-      <button onClick={()=>{onClose();openCoffee()}} className="gold w-full rounded-xl py-3 font-bold">☕ Desbloquear com Café — R$ 19,90</button></>}
+      <button onClick={()=>{onClose();openShop()}} className="gold w-full rounded-xl py-3 font-bold">☕ Desbloquear com Café — R$ 19,90</button></>}
     <div className="rounded-2xl border border-fuchsia-400/30 p-3 space-y-2">
       <p className="text-sm font-bold flex items-center gap-2"><Radio size={16} className="text-fuchsia-300"/>Minhas lives (Club)</p>
       {ultra
         ?<button onClick={()=>{onClose();openClub()}} className="ultra w-full rounded-xl py-3 font-bold">🎥 Entrar no Club e fazer live</button>
         :<><p className="text-xs text-gray-400">Só membro Ultra transmite live no Club. Todo mundo pode assistir.</p>
-          <button onClick={()=>{onClose();openCoffee()}} className="ultra w-full rounded-xl py-3 font-bold">💎 Virar Ultra — R$ 49,90/mês</button></>}
+          <button onClick={()=>{onClose();openShop()}} className="ultra w-full rounded-xl py-3 font-bold">💎 Virar Ultra — R$ 49,90/mês</button></>}
     </div>
     <button onClick={()=>supabase.auth.signOut()} className="w-full text-sm text-red-300">Sair da conta</button></Shell>
 }

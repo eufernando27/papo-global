@@ -18,7 +18,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
     <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={()=>onProfile?.({id:p.user_id,...p?.profiles})} title="Ver perfil" className={nickFx(p?.profiles)}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
-export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
+export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
@@ -149,6 +149,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
     onLeave()}
+  // Barra superior (App) usa isto p/ sair da sala antes de navegar:
+  // clicar numa aba/carteira/loja/perfil sai da sala automaticamente.
+  if(leaveRef)leaveRef.current=leave
   const moderate=async(p,type)=>{const name=p.profiles?.display_name||'esta pessoa'
     if(!confirm(type==='kick'?`Remover ${name} da sala por 10 minutos?`:`Banir ${name} desta sala para sempre?`))return
     const {error}=await supabase.from('room_bans').upsert({room_id:room.id,user_id:p.user_id,type,
@@ -164,7 +167,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
   const mentions=s=>s.split(/(@\S+)/g).map((x,i)=>x.startsWith('@')?<span key={i} className="text-cyan-300 font-semibold">{x}</span>:x)
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
 
-  return <div className={`h-screen flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
+  return <div className={`h-full min-h-0 flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
     <div className="relative flex-1 flex flex-col p-3 min-h-0">
       <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>
         <span className="ml-2 text-xs rounded-full bg-white/10 px-2 py-0.5" title={mediaMeta(mediaType).desc}>{mediaMeta(mediaType).emoji} {mediaMeta(mediaType).label}</span>
@@ -205,7 +208,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
         <Games channelRef={chRef} me={me} isOwner={isOwner} people={people}/>
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
-    <div className="lg:w-96 h-72 lg:h-auto glass flex flex-col p-3 min-h-0">
+    <div className="lg:w-96 h-64 lg:h-auto glass flex flex-col p-3 min-h-0">
       {isOwner&&bans.length>0&&<div className="mb-2 rounded-xl bg-red-500/10 border border-red-400/30 p-2 space-y-1.5">
         <b className="text-xs text-red-300 flex items-center gap-1"><Ban size={13}/>Removidos / banidos</b>
         {bans.map(b=>{const kickAtivo=b.type==='kick'&&b.until&&new Date(b.until)>new Date()
