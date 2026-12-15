@@ -32,6 +32,21 @@ export const buyCoins=async plan=>{
   window.location.href=data.init_point
 }
 
+// Pagamento internacional (Stripe): cartão de qualquer país, Apple Pay e
+// Google Pay. Vale p/ VIP/Ultra e pacotes de moedas (mesmos planos).
+// Se o Stripe ainda não estiver configurado no servidor, avisa sem quebrar.
+export const buyWithStripe=async plan=>{
+  const {data,error}=await supabase.functions.invoke('stripe-checkout',{body:{plan}})
+  if(error||!data?.url){
+    let detail=''
+    try{detail=(await error?.context?.json())?.error||''}catch{}
+    throw new Error(detail.includes('not configured')
+      ?'Pagamento internacional ainda não ativado. Use o Pix/cartão nacional por enquanto. 🙏'
+      :'Não consegui abrir o pagamento internacional. Tente de novo em instantes.')
+  }
+  window.location.href=data.url
+}
+
 // Pedir saque (retém os diamantes; admin aprova e paga o Pix na mão).
 export const requestWithdrawal=async(diamonds,pixKey)=>{
   const {data,error}=await supabase.rpc('request_withdrawal',
