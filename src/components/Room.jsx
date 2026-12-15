@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2} from 'lucide-react'
-import {supabase,EMOJIS,vipActive,vipOrUltra,ultraActive,fxClass,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
+import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
+import Games from './Games'
 import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 function Tile({p,stream,self,speaking,camOff,tag}){
@@ -17,10 +18,10 @@ function Tile({p,stream,self,speaking,camOff,tag}){
 
 export default function Room({room,me,unreadTotal=0,onLeave}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
-  const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo())
+  const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
-  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false)
+  const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all')
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content,system:true})
@@ -46,6 +47,24 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));setPeople(list)
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
+  // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);
+  // ligar o que não foi capturado ao entrar pede reentrar na sala.
+  const applyMedia=(type,announce=true)=>{const c=R.current,local=c.local
+    if(type==='audio'||type==='text'){local?.getVideoTracks().forEach(t=>t.enabled=false)
+      setCam(false);chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:false}})}
+    if(type==='text'){local?.getAudioTracks().forEach(t=>t.enabled=false);setMic(false)}
+    if(type==='video'&&local?.getVideoTracks().length){
+      local.getVideoTracks().forEach(t=>t.enabled=true);setCam(true)
+      chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:true}})}
+    if(announce&&((type==='video'||type==='all')&&!local?.getVideoTracks().length
+        ||(type!=='text'&&!local?.getAudioTracks().length)))
+      setErr('O dono mudou o tipo da sala: saia e entre de novo para ativar câmera/microfone.')}
+  const changeMedia=async type=>{if(type===mediaType)return
+    const {error}=await supabase.from('rooms').update({media_type:type}).eq('id',room.id)
+    if(error)return alert(error.message)
+    mediaTypeRef.current=type;setMediaType(type);applyMedia(type,false)
+    say(`O dono mudou a sala para: ${mediaMeta(type).emoji} ${mediaMeta(type).label}`)}
+
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role)return;loadPeople()})
@@ -58,12 +77,26 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
         loadBans()})
       .on('broadcast',{event:'mute'},({payload})=>{if(payload.target===me.id){c.local?.getAudioTracks().forEach(t=>t.enabled=false);setMic(false)}})
       .on('broadcast',{event:'cam'},({payload})=>setCamOff(o=>({...o,[payload.peer]:!payload.on})))
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${room.id}`},p=>{
+        if(p.new?.media_type&&p.new.media_type!==mediaTypeRef.current){
+          mediaTypeRef.current=p.new.media_type;setMediaType(p.new.media_type)
+          if(p.new.owner_id!==me.id)applyMedia(p.new.media_type)}})
       .subscribe();chRef.current=ch
     supabase.from('messages').select('*').eq('room_id',room.id).order('created_at',{ascending:false}).limit(50).then(({data})=>setMsgs((data||[]).reverse()))
     ;(async()=>{
+      const type=mediaTypeRef.current
+      const joinRow=async()=>{const {error:joinErr}=await supabase.from('room_participants')
+          .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
+        if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
+        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);return true}
+      if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
       let local
-      try{local=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
-      catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)}catch{local=new MediaStream();setErr('Sem acesso ao microfone/câmera. Permita no navegador.')}}
+      try{local=await navigator.mediaDevices.getUserMedia(
+        type==='audio'?{audio:true}:{audio:true,video:true})}
+      catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)
+        if(type==='video')setErr('Sala só de vídeo: permita a câmera no navegador.')}
+        catch{local=new MediaStream();setErr('Sem acesso ao microfone/câmera. Permita no navegador.')}}
+      if(type==='audio')setCam(false)
       if(dead){local.getTracks().forEach(t=>t.stop());return}
       c.local=local;addStream(myPeer,local)
       const peer=new Peer(myPeer,{config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}});c.peer=peer
@@ -71,12 +104,9 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
       peer.on('call',call=>{call.answer(c.local);handle(call)})
       peer.on('error',e=>setErr('Erro de conexão: '+e.type))
       peer.on('open',async()=>{
-        const {error:joinErr}=await supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
-        if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);return onLeave()}
-        somEntrarSala();loadBans()
+        if(!await joinRow())return
         const {data}=await supabase.from('room_participants').select('peer_id,last_seen').eq('room_id',room.id).neq('user_id',me.id)
-        data?.filter(freshParticipant).forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))
-        await loadPeople();say(`${me.display_name} entrou na sala`)})
+        data?.filter(freshParticipant).forEach(p=>p.peer_id&&handle(peer.call(p.peer_id,c.local)))})
     })()
     supabase.auth.getSession().then(({data})=>tokenRef.current=data.session?.access_token||null)
     const beat=()=>{if(!leftRef.current)supabase.from('room_participants')
@@ -99,8 +129,10 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
 
-  const toggleMic=()=>{const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
-  const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v);chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:v}})}
+  const toggleMic=()=>{if(mediaType==='text')return
+    const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
+  const toggleCam=()=>{if(mediaType==='audio'||mediaType==='text'||mediaType==='video')return
+    const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v);chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:v}})}
   const share=async()=>{const c=R.current
     try{const s=await navigator.mediaDevices.getDisplayMedia({video:true});const t=s.getVideoTracks()[0]
       const put=tr=>Object.values(c.calls).forEach(call=>call.peerConnection.getSenders().find(x=>x.track?.kind==='video')?.replaceTrack(tr))
@@ -128,18 +160,39 @@ export default function Room({room,me,unreadTotal=0,onLeave}){
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
 
   return <div className={`h-screen flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
-    <div className="flex-1 flex flex-col p-3 min-h-0">
-      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>{err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
+    <div className="relative flex-1 flex flex-col p-3 min-h-0">
+      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>
+        <span className="ml-2 text-xs rounded-full bg-white/10 px-2 py-0.5" title={mediaMeta(mediaType).desc}>{mediaMeta(mediaType).emoji} {mediaMeta(mediaType).label}</span>
+        {isOwner&&<select value={mediaType} onChange={e=>changeMedia(e.target.value)} title="Tipo da sala (só o dono muda)"
+          className="ml-2 text-xs rounded-lg bg-white/10 border border-white/10 px-2 py-1 outline-none">
+          {MEDIA_TYPES.map(m=><option key={m.id} value={m.id} className="text-black">{m.emoji} {m.label}</option>)}</select>}
+        {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
-      <div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
-        {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
-          return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={camOff[id]}
-            tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
-      </div>
+      {mediaType==='text'
+        ?<div className="flex-1 overflow-auto content-start">
+          <p className="text-sm text-gray-400 mb-3">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>
+          <div className="flex flex-wrap gap-2">
+            {people.map(p=><span key={p.user_id} className="glass rounded-full pl-1 pr-3 py-1 flex items-center gap-2 text-sm">
+              <Avatar p={p.profiles} size={28}/>
+              <span className={fxClass(vipOrUltra(p.profiles)?p.profiles?.nick_effect:'')}>{p.profiles?.display_name}</span>
+              {p.role==='owner'&&<Star size={13} className="text-amber-400"/>}
+              {p.user_id!==me.id&&<FollowButton meId={me.id} userId={p.user_id} compact/>}
+              {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={14} className="text-amber-400"/></button>
+                <button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={14} className="text-red-400"/></button></>}
+            </span>)}
+          </div></div>
+        :<div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
+          {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
+            return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={mediaType==='audio'||camOff[id]}
+              tag={!self&&<span className="flex gap-1 ml-1"><FollowButton meId={me.id} userId={p.user_id} compact/>{canMod&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>{mine.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}{isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button><button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</>}</span>}/>})}
+        </div>}
       <div className="flex justify-center gap-3 pt-3">
-        <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
-        <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
-        <button onClick={share} className={btn(true)}><MonitorUp/></button>
+        {mediaType!=='text'&&<button onClick={toggleMic} title={mic?'Mutar microfone':'Ativar microfone'} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>}
+        {(mediaType==='all'||mediaType==='video')&&<button onClick={toggleCam}
+          title={mediaType==='video'?'Sala só de vídeo: câmera sempre ligada':cam?'Desligar câmera':'Ligar câmera'}
+          className={`${btn(cam)} ${mediaType==='video'?'opacity-70 cursor-not-allowed':''}`}>{cam?<Video/>:<VideoOff/>}</button>}
+        {(mediaType==='all'||mediaType==='video')&&<button onClick={share} title="Compartilhar tela" className={btn(true)}><MonitorUp/></button>}
+        <Games channelRef={chRef} me={me} isOwner={isOwner} people={people}/>
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
     <div className="lg:w-96 h-72 lg:h-auto glass flex flex-col p-3 min-h-0">

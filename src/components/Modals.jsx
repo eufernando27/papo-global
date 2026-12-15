@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
-import {supabase,LANGS,LEVELS,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
+import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
 import {compressAvatar,compressCover} from '../lib/image'
 import Avatar from './Avatar'
 const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"><div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-auto">
@@ -9,7 +9,7 @@ const inp='w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline
 
 export function CreateRoom({me,onClose,onCreated}){
   const vip=vipOrUltra(me)
-  const [topic,setTopic]=useState(''),[language,setL]=useState('Inglês'),[level,setLv]=useState('Qualquer nível'),[max,setMax]=useState(8)
+  const [topic,setTopic]=useState(''),[language,setL]=useState('Inglês'),[level,setLv]=useState('Qualquer nível'),[max,setMax]=useState(8),[media,setMedia]=useState('all')
   const [password,setPassword]=useState(''),[theme,setTheme]=useState(''),[frame,setFrame]=useState(''),[cover,setCover]=useState(null),[busy,setBusy]=useState(false)
   const go=async()=>{if(!topic.trim()||busy)return;setBusy(true)
     let cover_url=null
@@ -18,13 +18,21 @@ export function CreateRoom({me,onClose,onCreated}){
       if(error){setBusy(false);return alert(error.message)}
       cover_url=supabase.storage.from('covers').getPublicUrl(path).data.publicUrl}
     const password_hash=vip&&password?await sha256(password):null
-    const {data,error}=await supabase.from('rooms').insert({owner_id:me.id,topic:topic.trim(),language,level,max_participants:max,password_hash,cover_url,theme:vip&&theme?theme:null,frame_style:vip&&frame?frame:null}).select().single()
+    const {data,error}=await supabase.from('rooms').insert({owner_id:me.id,topic:topic.trim(),language,level,max_participants:max,media_type:media,password_hash,cover_url,theme:vip&&theme?theme:null,frame_style:vip&&frame?frame:null}).select().single()
     setBusy(false);if(error)return alert(error.message);onCreated(data)}
   return <Shell title="Criar novo grupo" onClose={onClose}>
     <input className={inp} placeholder="Tópico (ex: Bate-papo casual)" value={topic} onChange={e=>setTopic(e.target.value)}/>
     <select className={inp} value={language} onChange={e=>setL(e.target.value)}>{LANGS.map(l=><option key={l} className="text-black">{l}</option>)}</select>
     <select className={inp} value={level} onChange={e=>setLv(e.target.value)}>{['Qualquer nível',...LEVELS].map(l=><option key={l} className="text-black">{l}</option>)}</select>
     <label className="text-sm text-gray-400">Vagas: {max}{!vip&&' (até 30 com Café VIP ☕)'}<input type="range" min="2" max={vip?30:8} value={max} onChange={e=>setMax(+e.target.value)} className="w-full"/></label>
+    <div className="space-y-2">
+      <p className="text-sm text-gray-400">Tipo da sala</p>
+      <div className="grid grid-cols-2 gap-2">
+        {MEDIA_TYPES.map(m=><button key={m.id} type="button" onClick={()=>setMedia(m.id)}
+          className={`rounded-2xl border p-3 text-left ${media===m.id?'border-cyan-400 bg-cyan-400/10':'border-white/10 bg-white/5 hover:border-white/30'}`}>
+          <b className="text-sm">{m.emoji} {m.label}</b>
+          <p className="text-xs text-gray-400">{m.desc}</p></button>)}
+      </div></div>
     <div className="space-y-3 rounded-2xl border border-amber-400/30 p-3">
       <p className="text-xs text-amber-300 flex items-center gap-1">{!vip&&<Lock size={12}/>}Recursos Café VIP / Ultra</p>
       <input className={inp} type="password" placeholder="Senha da sala (opcional)" value={password} onChange={e=>setPassword(e.target.value)} disabled={!vip}/>
