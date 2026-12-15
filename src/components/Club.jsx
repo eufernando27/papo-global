@@ -5,6 +5,7 @@ import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
+import {GiftPicker,GiftOverlay} from './Gifts'
 
 const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
 // Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
@@ -21,6 +22,7 @@ function Stage({me,live,hosting,onExit}){
   const [txt,setTxt]=useState(''),[mic,setMic]=useState(true),[cam,setCam]=useState(true)
   const [err,setErr]=useState(''),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
   const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
+  const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
   useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
@@ -28,6 +30,10 @@ function Stage({me,live,hosting,onExit}){
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('club-live-'+live.id,{config:{broadcast:{self:true},presence:{key:me.id}}})
       .on('broadcast',{event:'chat'},({payload})=>setMsgs(m=>[...m.slice(-99),payload]))
+      .on('broadcast',{event:'gift'},({payload})=>{setGiftFx(payload)
+        setTimeout(()=>setGiftFx(g=>g===payload?null:g),3400)
+        setMsgs(m=>[...m.slice(-99),{name:'🎁 Presente',host:true,
+          text:`${payload.fromName} enviou ${payload.emoji} para ${payload.toName}!`}])})
       .on('presence',{event:'sync'},()=>setViewers(Math.max(0,Object.keys(ch.presenceState()).length-1)))
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
       .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){setDeleted(!!payload.deleted);setEnded(true)}})
@@ -101,8 +107,12 @@ function Stage({me,live,hosting,onExit}){
             :<button onClick={()=>setConfirmDel(true)} className="bg-white/10 hover:bg-red-900 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
               <Trash2 size={15}/>Finalizar e excluir</button>}
         </span>
-        :<button onClick={onExit} className="ml-auto bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
-          <PhoneOff size={15}/>Sair</button>}
+        :<span className="ml-auto flex gap-2">
+          <button onClick={()=>setGiftOpen(true)} title="Presentear o host 🎁"
+            className="bg-fuchsia-600 hover:bg-fuchsia-500 rounded-xl px-4 py-2 text-sm font-bold">
+            🎁 Presentear</button>
+          <button onClick={onExit} className="bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+            <PhoneOff size={15}/>Sair</button></span>}
     </div>
     <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
       <div className="relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center frame-galaxy">
@@ -134,6 +144,14 @@ function Stage({me,live,hosting,onExit}){
       <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
       <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
     </div>}
+    <GiftOverlay gift={giftFx}/>
+    {giftOpen&&<GiftPicker me={me} context="live" contextId={live.id}
+      receiver={{id:live.host_id,display_name:live.host?.display_name||'o host'}}
+      receiverCanReceive={true}
+      onClose={()=>setGiftOpen(false)}
+      onSent={g=>R.current.ch?.send({type:'broadcast',event:'gift',payload:{
+        gift_key:g.key,emoji:g.emoji,fromName:me.display_name,
+        toName:live.host?.display_name||'o host',toId:live.host_id}})}/>}
   </div>
 }
 

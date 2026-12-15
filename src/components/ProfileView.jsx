@@ -3,11 +3,13 @@ import {X,Heart,MessageCircle,UserPlus,UserCheck,DoorOpen,Lock} from 'lucide-rea
 import {supabase,vipActive,vipOrUltra,ultraActive,fxClass,expiryText,mediaMeta,freshParticipant} from '../lib/supabase'
 import {attemptJoinRoom} from '../lib/joinRoom'
 import Avatar from './Avatar'
+import {GiftPicker} from './Gifts'
+import {giftMeta,claimMission} from '../lib/coins'
 
 // Perfil de uma pessoa: abre ao tocar nela onde ela já é visível
 // (quem você segue/amigos/conversas, participantes da sala, host da live).
 // Não existe diretório de contas — este modal não lista ninguém.
-// Mostra dados, curtidas, seguir, DM, moedas/presentes (em breve) e
+// Mostra dados, curtidas, seguir, DM, diamantes/presentes recebidos e
 // a sala onde a pessoa está agora, com botão para entrar junto.
 export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,onDm}){
   const userId=user?.id,self=userId===me?.id
@@ -15,6 +17,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
   const [following,setFollowing]=useState(false),[liked,setLiked]=useState(false)
   const [room,setRoom]=useState(undefined) // undefined=carregando, null=fora de sala
   const [roomCount,setRoomCount]=useState(0),[err,setErr]=useState(''),[busy,setBusy]=useState(false)
+  const [giftStats,setGiftStats]=useState(null),[myCoins,setMyCoins]=useState(null),[giftOpen,setGiftOpen]=useState(false)
 
   const loadRoom=async()=>{
     const {data}=await supabase.from('room_participants')
@@ -45,6 +48,10 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
     else if(!user?.display_name)setErr('Não consegui carregar este perfil.')
     setStats({fans:fans.count||0,following:fol.count||0,likes:likes.count||0})
     setLiked(!!myLike.data);setFollowing(!!myFol.data)
+    supabase.rpc('get_gift_stats',{p_user:userId})
+      .then(({data})=>setGiftStats(data))
+    if(self)supabase.rpc('get_my_wallet')
+      .then(({data})=>setMyCoins(data?.coins??null))
     loadRoom()
   }
   useEffect(()=>{load()
@@ -60,7 +67,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
     const {error}=next
       ?await supabase.from('friendships').insert({follower_id:me.id,followed_id:userId})
       :await supabase.from('friendships').delete().eq('follower_id',me.id).eq('followed_id',userId)
-    if(error){setFollowing(!next);load()}}
+    if(error){setFollowing(!next);load()}else if(next)claimMission('follow_someone')}
   const toggleLike=async()=>{const next=!liked;setLiked(next)
     setStats(s=>s&&{...s,likes:Math.max(0,s.likes+(next?1:-1))})
     const {error}=next
@@ -77,13 +84,6 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
   const stat=(n,l)=><div className="flex-1 text-center">
     <div className="font-extrabold text-lg">{n??'—'}</div>
     <div className="text-xs text-gray-400">{l}</div></div>
-  const soon=(emoji,title,desc)=><div className="flex-1 rounded-2xl bg-white/5 border border-dashed border-white/15 p-3 text-center opacity-80">
-    <div className="text-2xl">{emoji}</div>
-    <div className="font-bold text-sm mt-1">{title}</div>
-    <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
-    <button disabled className="mt-2 text-xs font-bold rounded-full px-3 py-1 bg-white/10 text-gray-400 cursor-not-allowed">
-      Em breve</button></div>
-
   return <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
     <div className="glass bg-[#0B0F19] rounded-3xl w-full max-w-md max-h-[92vh] overflow-auto"
       onClick={e=>e.stopPropagation()}>
@@ -145,10 +145,41 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
         </div>
 
         <div className="flex gap-3">
-          {soon('🪙','Moedas do jogo','Saldo de moedas ganhas e compradas para jogar e presentear.')}
-          {soon('🎁','Presentes','Presentes recebidos nas lives e salas com as moedas do jogo.')}
+          <div className="flex-1 rounded-2xl bg-cyan-400/5 border border-cyan-400/30 p-3 text-center">
+            <div className="text-2xl">💎</div>
+            <div className="font-extrabold text-lg text-cyan-300">
+              {giftStats?giftStats.diamonds:'...'}</div>
+            <div className="text-xs text-gray-400">diamantes acumulados</div>
+            <div className="text-[11px] text-gray-500 mt-1">Saque via Pix: em breve 💰</div>
+          </div>
+          <div className="flex-1 rounded-2xl bg-fuchsia-400/5 border border-fuchsia-400/30 p-3 text-center">
+            <div className="text-2xl">🎁</div>
+            <div className="font-extrabold text-lg text-fuchsia-300">
+              {giftStats?giftStats.gifts_received:'...'}</div>
+            <div className="text-xs text-gray-400">presentes recebidos</div>
+            {giftStats?.by_gift?.length>0&&<div className="flex flex-wrap justify-center gap-1 mt-1.5">
+              {giftStats.by_gift.slice(0,6).map(g=><span key={g.gift_key}
+                className="text-xs bg-white/10 rounded-full px-2 py-0.5">
+                {giftMeta(g.gift_key).emoji} ×{g.n}</span>)}</div>}
+          </div>
         </div>
+        {self
+          ?<p className="text-center text-sm text-amber-200">
+            🪙 Você tem <b>{myCoins??'...'}</b> moedas — ganhe mais jogando,
+            nas missões diárias e presenteie quem você curte!</p>
+          :vipOrUltra(p)
+            ?<button onClick={()=>setGiftOpen(true)}
+              className="w-full rounded-xl py-3 font-extrabold text-sm text-white bg-gradient-to-r from-fuchsia-600 to-pink-500 hover:opacity-90">
+              🎁 Enviar presente para {p?.display_name}</button>
+            :<p className="text-center text-xs text-gray-500">
+              🎁 Só membros Café VIP / Ultra podem receber presentes e
+              acumular diamantes 💎</p>}
       </div>
     </div>
+    {giftOpen&&<GiftPicker me={me} context="profile"
+      receiver={{id:userId,display_name:p?.display_name,...p}}
+      onClose={()=>setGiftOpen(false)}
+      onSent={()=>supabase.rpc('get_gift_stats',{p_user:userId})
+        .then(({data})=>setGiftStats(data))}/>}
   </div>
 }

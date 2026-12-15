@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Gamepad2,X,Trophy,RotateCcw,Flag,Users,User,Send} from 'lucide-react'
 import {WORDS,shuffle,pickWords,scrambleWord,norm} from '../lib/words'
+import {earnCoins,claimMission} from '../lib/coins'
 
 // Jogos de inglês dentro da sala.
 // - Grupo: só o dono inicia/encerra; ele é o anfitrião (valida respostas
@@ -21,7 +22,7 @@ const LETTERS='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
 export default function Games({channelRef,me,isOwner,people}){
   const [open,setOpen]=useState(false),[game,setGame]=useState(null),[now,setNow]=useState(Date.now())
   const [guess,setGuess]=useState(''),[level,setLevel]=useState(0)
-  const gameRef=useRef(null),secretRef=useRef(null),peopleRef=useRef(people),seenRef=useRef(null)
+  const gameRef=useRef(null),secretRef=useRef(null),peopleRef=useRef(people),seenRef=useRef(null),rewardedRef=useRef(new Set())
   peopleRef.current=people
   const isHost=game&&(game.mode==='solo'||isOwner)
   const send=(event,payload)=>channelRef.current?.send({type:'broadcast',event,payload})
@@ -116,6 +117,17 @@ export default function Games({channelRef,me,isOwner,people}){
     else if(g.phase==='reveal')nextRound()},400)
     return()=>clearInterval(iv)},[isOwner])
 
+  // Moedas 🪙: terminar jogo rende; vencer rende mais (tetos no servidor).
+  useEffect(()=>{if(game?.phase!=='finished'||rewardedRef.current.has(game.id))return
+    rewardedRef.current.add(game.id)
+    const ref=`${game.type}:${game.id}`
+    const top=Object.entries(game.scores).sort((a,b)=>b[1].pts-a[1].pts)[0]
+    const won=top&&top[0]===me.id&&top[1].pts>0
+    ;(async()=>{await earnCoins('game_finish',ref)
+      if(won)await earnCoins('game_win',ref)
+      claimMission('play_game')})()
+  },[game?.phase,game?.id])
+
   // ---------- broadcast do grupo ----------
   // Games monta antes do efeito da sala criar o canal: aguarda ele existir.
   useEffect(()=>{let iv
@@ -178,6 +190,7 @@ export default function Games({channelRef,me,isOwner,people}){
                 className="flex-1 bg-white/10 hover:bg-white/20 rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
                 <User size={15}/>Jogar sozinho</button>
             </div></div>)}
+          <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +8 moedas; vencer, +15 a mais!</p>
           {!isOwner&&<p className="text-xs text-gray-500 text-center">
             👑 Só o dono da sala inicia jogo em grupo. Você pode jogar sozinho quando quiser.</p>}
         </>}

@@ -5,6 +5,8 @@ import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,f
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Games from './Games'
+import {GiftPicker,GiftOverlay} from './Gifts'
+import {claimMission} from '../lib/coins'
 import {somEntrarSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
@@ -19,6 +21,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
 export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
   const [people,setPeople]=useState([]),[streams,setStreams]=useState({}),[speaking,setSpeaking]=useState({}),[camOff,setCamOff]=useState({})
   const [bans,setBans]=useState([]),[mudo,setMudo]=useState(somMudo()),[mediaType,setMediaType]=useState(room.media_type||'all')
+  const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState('')
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all')
@@ -75,6 +78,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
       .on('postgres_changes',{event:'*',schema:'public',table:'room_bans',filter:`room_id=eq.${room.id}`},p=>{
         if(p.new?.user_id===me.id&&(p.eventType==='INSERT'||p.eventType==='UPDATE'))forcedLeave(p.new)
         loadBans()})
+      .on('broadcast',{event:'gift'},({payload})=>{setGiftFx(payload)
+        setTimeout(()=>setGiftFx(g=>g===payload?null:g),3400)})
       .on('broadcast',{event:'mute'},({payload})=>{if(payload.target===me.id){c.local?.getAudioTracks().forEach(t=>t.enabled=false);setMic(false)}})
       .on('broadcast',{event:'cam'},({payload})=>setCamOff(o=>({...o,[payload.peer]:!payload.on})))
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:`id=eq.${room.id}`},p=>{
@@ -88,7 +93,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
       const joinRow=async()=>{const {error:joinErr}=await supabase.from('room_participants')
           .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString()})
         if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
-        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);return true}
+        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);claimMission('join_room');return true}
       if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
       let local
       try{local=await navigator.mediaDevices.getUserMedia(
@@ -195,6 +200,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
           title={mediaType==='video'?'Sala só de vídeo: câmera sempre ligada':cam?'Desligar câmera':'Ligar câmera'}
           className={`${btn(cam)} ${mediaType==='video'?'opacity-70 cursor-not-allowed':''}`}>{cam?<Video/>:<VideoOff/>}</button>}
         {(mediaType==='all'||mediaType==='video')&&<button onClick={share} title="Compartilhar tela" className={btn(true)}><MonitorUp/></button>}
+        <button onClick={()=>setGiftOpen(true)} title="Enviar presente 🎁 (só VIP/Ultra recebe)"
+          className="rounded-full p-3 bg-fuchsia-600/80 hover:bg-fuchsia-600 text-xl leading-none">🎁</button>
         <Games channelRef={chRef} me={me} isOwner={isOwner} people={people}/>
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
@@ -213,5 +220,15 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
       {emo&&<div className="flex flex-wrap gap-1 p-2 glass rounded-xl mb-2">{EMOJIS.map(e=><button key={e} className="text-xl" onClick={()=>setTxt(t=>t+e)}>{e}</button>)}</div>}
       <div className="flex gap-2 pt-2"><button onClick={()=>setEmo(!emo)}><Smile/></button>
         <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Mensagem... use @nome" className="flex-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none"/>
-        <button onClick={send} className="neon rounded-xl px-3"><Send size={18}/></button></div></div></div>
+        <button onClick={send} className="neon rounded-xl px-3"><Send size={18}/></button></div></div>
+    <GiftOverlay gift={giftFx}/>
+    {giftOpen&&<GiftPicker me={me} context="room" contextId={room.id}
+      receivers={people.map(p=>({id:p.user_id,...p.profiles}))}
+      onClose={()=>setGiftOpen(false)}
+      onSent={(g,data,to)=>{
+        chRef.current?.send({type:'broadcast',event:'gift',payload:{
+          gift_key:g.key,emoji:g.emoji,fromName:me.display_name,
+          toName:to.display_name,toId:to.id}})
+        say(`🎁 ${me.display_name} enviou ${g.emoji} ${g.label} para ${to.display_name}!`)}}/>}
+  </div>
 }

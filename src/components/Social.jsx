@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {X,Heart,MessageCircle,Send,ArrowLeft,UserPlus,UserCheck} from 'lucide-react'
 import {supabase,vipActive,vipOrUltra,ultraActive,fxClass,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
+import {claimMission} from '../lib/coins'
 
 // Painel social: seguir pessoas, curtir perfis e conversar no privado (DM).
 // Disponível para todo mundo: grátis, Café VIP e Ultra.
@@ -41,7 +42,7 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose,onPr
     .on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},p=>{if(p.eventType!=='UPDATE')load()})
     .subscribe();return()=>supabase.removeChannel(c)},[])
   const isF=id=>fol.some(x=>x.id===id)
-  const follow=id=>supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(load)
+  const follow=id=>supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(()=>{claimMission('follow_someone');load()})
   const unfollow=id=>supabase.from('friendships').delete().eq('follower_id',me.id).eq('followed_id',id).then(load)
   const toggleLike=id=>{const liked=myLikes.has(id)
     // atualização otimista; o Realtime confirma em seguida
