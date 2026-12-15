@@ -1,4 +1,5 @@
 import {supabase} from './supabase'
+import {somMoedas,somVitoria,somCompra,somGrito} from './sound'
 
 // Moedas do jogo 🪙: ganha estudando/jogando (fase 1), compra via Pix e
 // saca diamantes (fase 2). Valores e tetos são definidos no servidor
@@ -105,8 +106,10 @@ export const earnCoins=async(reason,ref)=>{
     {p_reason:reason,p_ref:ref||null})
   if(error||!data?.ok)return null
   coinsChanged(data)
-  if(data.awarded>0)coinToast(`+${data.awarded} 🪙 ${
-    reason==='game_win'?'você venceu o jogo!':'jogo concluído!'}`)
+  if(data.awarded>0){
+    if(reason==='game_win')somVitoria();else somMoedas()
+    coinToast(`+${data.awarded} 🪙 ${
+    reason==='game_win'?'você venceu o jogo!':'jogo concluído!'}`)}
   return data
 }
 
@@ -115,6 +118,7 @@ export const claimMission=async(key,{quiet=false}={})=>{
   const {data,error}=await supabase.rpc('claim_mission',{p_key:key})
   if(error||!data)return null
   if(data.awarded>0){
+    somMoedas(key==='daily_login')
     coinsChanged(data)
     if(!quiet)coinToast(`+${data.awarded} 🪙 missão cumprida!`)
   }
@@ -147,6 +151,7 @@ export const buyShopItem=async(item,arg=null)=>{
   const {data,error}=await supabase.rpc('buy_shop_item',
     {p_item:item,p_arg:arg})
   if(error)throw new Error(error.message)
+  if(item==='shout')somGrito();else somCompra()
   coinsChanged(data)
   return data
 }
