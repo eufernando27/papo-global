@@ -23,8 +23,7 @@ export function ShoutBanner(){
   const shout=shouts[idx%shouts.length]
   return <div className="px-4 pt-4 max-w-6xl mx-auto"><div className="shout">
     <div className="shout-inner">
-      <span className="shout-badge" aria-hidden="true">📣</span>
-      <span key={shout.id} className="shout-text shout-in">{shout.message}</span>
+      <span key={shout.id} className="shout-text shout-in"><span className="shout-emoji" aria-hidden="true">📣</span> {shout.message}</span>
     </div>
     {shouts.length>1&&<div className="shout-dots">
       {shouts.map((s,i)=><span key={s.id} className={`shout-dot ${i===idx%shouts.length?'on':''}`}/>)}
@@ -142,7 +141,7 @@ export function AdminPanel({me,online,onClose,onProfile}){
         <input className={inp} placeholder='Ex: Hoje tem live do Dono amigos 🎥' value={msg}
           onChange={e=>setMsg(e.target.value)} maxLength={200}
           onKeyDown={e=>e.key==='Enter'&&post()}/>
-        {msg.trim()&&<div className="shout"><div className="shout-inner"><span className="shout-text">📣 {msg.trim()}</span></div></div>}
+        {msg.trim()&&<div className="shout"><div className="shout-inner"><span className="shout-text"><span className="shout-emoji" aria-hidden="true">📣</span> {msg.trim()}</span></div></div>}
         <button onClick={post} disabled={busy||!msg.trim()}
           className="ultra w-full rounded-xl py-3 font-bold disabled:opacity-40">
           {busy?'Publicando...':'📣 Gritar na home'}</button>
