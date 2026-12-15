@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {X,Heart,MessageCircle,Send,ArrowLeft,UserPlus,UserCheck} from 'lucide-react'
-import {supabase,vipActive,vipOrUltra,ultraActive,fxClass,freshParticipant} from '../lib/supabase'
+import {supabase,vipActive,ultraActive,nickFx,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
 import {claimMission} from '../lib/coins'
 
@@ -75,7 +75,7 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose,onPr
         <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="relative shrink-0"><Avatar p={p} size={36}/>
           {onlineIds.has(p.id)&&<span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0B0F19]"/>}</button>
         <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="flex-1 min-w-0 text-left">
-          <div className="truncate text-sm"><span className={fxClass(vipOrUltra(p)?p.nick_effect:'')}>{p.display_name}</span>
+          <div className="truncate text-sm"><span className={nickFx(p)}>{p.display_name}</span>
             {ultraActive(p)?<span className="text-fuchsia-300"> 💎</span>:vipActive(p)&&<span className="text-amber-400"> ★</span>}</div>
           <div className="text-xs text-gray-500 truncate">
             {where[p.id]?<span className="text-cyan-300">Na sala: {where[p.id]}</span>
@@ -120,7 +120,7 @@ function DmChat({me,peer,onRead,onBack,onProfile}){
       <button onClick={onBack}><ArrowLeft size={18}/></button>
       <button onClick={()=>onProfile?.(peer)} title="Ver perfil" className="shrink-0"><Avatar p={peer} size={32}/></button>
       <button onClick={()=>onProfile?.(peer)} title="Ver perfil" className="min-w-0 text-left"><div className="truncate text-sm font-bold">
-        <span className={fxClass(vipOrUltra(peer)?peer.nick_effect:'')}>{peer.display_name}</span>
+        <span className={nickFx(peer)}>{peer.display_name}</span>
         {ultraActive(peer)?<span className="text-fuchsia-300"> 💎</span>:vipActive(peer)&&<span className="text-amber-400"> ★</span>}</div>
         <div className="text-xs text-gray-500">Conversa privada · toque para ver o perfil</div></button></div>
     <div className="flex-1 overflow-auto space-y-2 text-sm pr-1">

@@ -9,7 +9,7 @@ export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
   // Select explícito: visitante não tem acesso a password_hash (só is_private).
   const cols='id,owner_id,topic,language,level,max_participants,media_type,created_at,cover_url,theme,frame_style,empty_since,is_private'
     +(guest?'':',password_hash')
-    +',owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect),room_participants(user_id,last_seen,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect))'
+    +',owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until),room_participants(user_id,last_seen,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until))'
   const load=async()=>{const {data,error}=await supabase.from('rooms').select(cols).order('created_at',{ascending:false});if(!error)setRooms(data||[])}
   useEffect(()=>{load()
     const tick=setInterval(()=>setNow(Date.now()),1000)

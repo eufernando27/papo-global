@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react'
 import {X,Wallet as WalletIcon,Check} from 'lucide-react'
-import {supabase} from '../lib/supabase'
+import {supabase,EFFECTS,vipOrUltra,expiryText} from '../lib/supabase'
 import {MISSIONS,EARN_RULES,claimMission,reasonLabel,COIN_PACKS,buyCoins,buyWithStripe,
-  WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal}
+  WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal,
+  SHOP_ITEMS,buyShopItem,coinToast}
   from '../lib/coins'
 
 // Carteira 🪙💎: saldo (compradas x grátis), diamantes (sacáveis x total),
@@ -54,6 +55,35 @@ export default function Wallet({me,onClose}){
     }
   }
 
+  // Lojinha 🛍️: status local (atualiza com a resposta da RPC)
+  const vip=vipOrUltra(me)
+  const [shopFx,setShopFx]=useState(me.nick_effect&&me.nick_effect!==''
+    ?me.nick_effect:'glitter')
+  const [shoutText,setShoutText]=useState('')
+  const [shopErr,setShopErr]=useState(''),[shopOk,setShopOk]=useState('')
+  const [shop,setShop]=useState({nick_effect_until:me.nick_effect_until,
+    frame_until:me.frame_until,photo_unlocked:!!me.photo_unlocked})
+  const shopActive=d=>!!d&&new Date(d)>new Date()
+  const buyItem=async item=>{
+    if(busy)return
+    const meta=SHOP_ITEMS.find(x=>x.key===item)
+    const arg=item==='nick_effect'?shopFx:item==='shout'?shoutText.trim():null
+    if(item==='shout'&&!arg)return setShopErr('Escreva a mensagem do grito 📣')
+    if(!confirm(`Comprar "${meta.label}" por ${meta.price} 🪙?`))return
+    setBusy('shop:'+item);setShopErr('');setShopOk('')
+    try{const d=await buyShopItem(item,arg)
+      setShop({nick_effect_until:d.nick_effect_until,
+        frame_until:d.frame_until,photo_unlocked:!!d.photo_unlocked})
+      if(item==='shout')setShoutText('')
+      setShopOk(item==='shout'?'📣 Grito publicado no banner da home!'
+        :item==='photo_unlock'?'📷 Foto liberada para sempre!'
+        :`✅ ${meta.label} ativado ${expiryText(item==='nick_effect'
+          ?d.nick_effect_until:d.frame_until)}!`)
+      coinToast(`🛍️ ${meta.label} comprado!`)
+      load()
+    }catch(e){setShopErr(e.message)}
+    setBusy('')}
+
   const [payMethod,setPayMethod]=useState('mp') // 'mp' (Pix) | 'stripe' (internacional)
   const buy=async plan=>{if(busy)return;setBusy(plan);setWdErr('')
     try{await (payMethod==='stripe'?buyWithStripe:buyCoins)(plan)}
@@ -91,7 +121,7 @@ export default function Wallet({me,onClose}){
         <div className="flex gap-3 mt-4">
           <div className="flex-1 glass rounded-2xl p-4 text-center">
             <div className="text-3xl font-extrabold text-amber-300">🪙 {w?.coins??'...'}</div>
-            <div className="text-xs text-gray-400 mt-1">moedas p/ presentes</div>
+            <div className="text-xs text-gray-400 mt-1">moedas p/ presentes e lojinha</div>
             {w&&<div className="text-[11px] text-gray-500 mt-0.5">
               💳 {w.paid_coins??0} compradas · 🎮 {w.free_coins??w.coins} grátis</div>}</div>
           <div className="flex-1 glass rounded-2xl p-4 text-center">
@@ -145,6 +175,59 @@ export default function Wallet({me,onClose}){
             <p className="text-xs text-gray-500 pt-1">Moedas ganhas estudando servem
               p/ presentear. Quem recebe (Café VIP / Ultra) acumula diamantes 💎.</p>
           </div>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="font-bold">🛍️ Lojinha de moedas</h3>
+          <p className="text-xs text-gray-500">Gaste as moedas que você ganha
+            estudando em vantagens para você — sem precisar ser VIP.
+            Moedas grátis são gastas primeiro.</p>
+          {SHOP_ITEMS.map(it=>{
+            const owned=it.key==='photo_unlock'&&shop.photo_unlocked
+            const included=vip&&(it.key==='nick_effect'||it.key==='room_frame')
+            const until=it.key==='nick_effect'?shop.nick_effect_until
+              :it.key==='room_frame'?shop.frame_until:null
+            const afford=(w?.coins??0)>=it.price
+            return <div key={it.key}
+              className="rounded-2xl bg-white/5 border border-fuchsia-400/20 p-3 space-y-2">
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">{it.emoji}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-sm">{it.label}</div>
+                  <div className="text-xs text-gray-400">{it.desc}</div>
+                  {owned&&<div className="text-xs text-emerald-300 font-bold">
+                    ✅ Já liberada para sempre</div>}
+                  {!owned&&shopActive(until)&&<div className="text-xs text-emerald-300 font-bold">
+                    ✅ Ativo {expiryText(until)} — comprar de novo soma +7 dias</div>}
+                  {included&&<div className="text-xs text-amber-300">
+                    ☕ Já incluso no seu Café VIP / Ultra</div>}
+                </div>
+                <button onClick={()=>buyItem(it.key)}
+                  disabled={!!busy||owned||included||!afford}
+                  className="neon text-white rounded-xl px-3 py-2 text-sm font-bold whitespace-nowrap disabled:opacity-40">
+                  {busy==='shop:'+it.key?'...':`${it.price} 🪙`}</button>
+              </div>
+              {it.key==='nick_effect'&&!included&&
+                <select value={shopFx} onChange={e=>setShopFx(e.target.value)}
+                  className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-fuchsia-400 text-sm">
+                  {EFFECTS.filter(f=>f.id).map(f=><option key={f.id} value={f.id}
+                    className="text-black">Efeito: {f.label}</option>)}
+                </select>}
+              {it.key==='shout'&&
+                <div>
+                  <input value={shoutText} maxLength={120}
+                    onChange={e=>setShoutText(e.target.value)}
+                    placeholder="Sua mensagem p/ o banner da home 📣"
+                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-fuchsia-400 text-sm"/>
+                  <p className="text-[11px] text-gray-500 mt-1 text-right">
+                    {shoutText.length}/120 · aparece como "{me.display_name}: sua mensagem"</p>
+                </div>}
+              {!afford&&!owned&&!included&&<p className="text-xs text-amber-300">
+                Faltam {(it.price-(w?.coins??0)).toLocaleString('pt-BR')} 🪙 —
+                jogue, cumpra missões ou compre um pacote abaixo.</p>}
+            </div>})}
+          {shopErr&&<p className="text-sm text-red-300">{shopErr}</p>}
+          {shopOk&&<p className="text-sm text-emerald-300">{shopOk}</p>}
         </section>
 
         <section className="space-y-2">

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2} from 'lucide-react'
-import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
+import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,nickFx,effectActive,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Games from './Games'
@@ -15,7 +15,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile}){
   return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${ultraActive(p?.profiles)?'border-fuchsia-400':vipActive(p?.profiles)?'border-amber-400':''}`}>
     <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
-    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={()=>onProfile?.({id:p.user_id,...p?.profiles})} title="Ver perfil" className={fxClass(vipOrUltra(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
+    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><button onClick={()=>onProfile?.({id:p.user_id,...p?.profiles})} title="Ver perfil" className={nickFx(p?.profiles)}>{p?.profiles?.display_name}</button>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
 export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
@@ -27,7 +27,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all')
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
-  const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content,system:true})
+  const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content,system:true})
   const detect=(id,stream)=>{if(!stream.getAudioTracks().length)return
     const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=256;ac.createMediaStreamSource(stream).connect(an)
     const buf=new Uint8Array(an.frequencyBinCount)
@@ -46,7 +46,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
     const {data}=await supabase.from('room_bans')
       .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
       .order('created_at',{ascending:false});setBans(data||[])}
-  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').eq('room_id',room.id).order('joined_at')
+  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));setPeople(list)
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
 
@@ -144,7 +144,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
       put(t);addStream(myPeer,s)
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
   const send=async()=>{const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
-    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content:t})}
+    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})}
   const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
@@ -181,7 +181,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile}){
               <button onClick={()=>onProfile?.({id:p.user_id,...p.profiles})} title="Ver perfil"
                 className="flex items-center gap-2">
                 <Avatar p={p.profiles} size={28}/>
-                <span className={fxClass(vipOrUltra(p.profiles)?p.profiles?.nick_effect:'')}>{p.profiles?.display_name}</span>
+                <span className={nickFx(p.profiles)}>{p.profiles?.display_name}</span>
               </button>
               {p.role==='owner'&&<Star size={13} className="text-amber-400"/>}
               {p.user_id!==me.id&&<FollowButton meId={me.id} userId={p.user_id} compact/>}

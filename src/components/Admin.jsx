@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {X,Megaphone,Users,Trash2,Copy} from 'lucide-react'
-import {supabase,vipActive,ultraActive,fxClass} from '../lib/supabase'
+import {supabase,vipActive,ultraActive,nickFx} from '../lib/supabase'
 import {WITHDRAW_STATUS,fmtBRL} from '../lib/coins'
 import Avatar from './Avatar'
 
@@ -70,7 +70,7 @@ export function AdminPanel({me,online,onClose,onProfile}){
           {online.map(p=><div key={p.id} className="flex items-center gap-2 text-sm">
             <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="flex items-center gap-2">
               <Avatar p={p} size={28}/>
-              <span className={fxClass(vipActive(p)||ultraActive(p)?p.nick_effect:'')}>{p.display_name}</span>
+              <span className={nickFx(p)}>{p.display_name}</span>
             </button>
             {ultraActive(p)?<span className="text-fuchsia-300 text-xs font-bold">💎 ULTRA</span>
               :vipActive(p)&&<span className="text-amber-400 text-xs">★ VIP</span>}

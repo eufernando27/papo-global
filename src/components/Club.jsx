@@ -163,7 +163,7 @@ export default function Club({me,openCoffee,onRequireAuth,onProfile}){
   const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
   // Select explícito: visitante não tem acesso a peer_id (não entra na live).
   const cols='id,host_id,title,active,started_at,ended_at'+(guest?'':',peer_id')
-    +',host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)'
+    +',host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)'
   const load=async()=>{const since=new Date(Date.now()-12*3600e3).toISOString()
     const {data}=await supabase.from('lives')
       .select(cols)
@@ -181,7 +181,7 @@ export default function Club({me,openCoffee,onRequireAuth,onProfile}){
     const peer_id=`live-${me.id}-${Math.random().toString(36).slice(2,8)}`
     const {data,error}=await supabase.from('lives')
       .insert({host_id:me.id,peer_id,title:title.trim()||`Live de ${me.display_name}`})
-      .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').single()
+      .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').single()
     setBusy(false)
     if(error)return setErr(error.message.includes('lives_one_active')
       ?'Você já tem uma live ativa. Encerre ela antes de abrir outra.':error.message)

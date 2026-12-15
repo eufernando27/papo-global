@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {X,Heart,MessageCircle,UserPlus,UserCheck,DoorOpen,Lock} from 'lucide-react'
-import {supabase,vipActive,vipOrUltra,ultraActive,fxClass,expiryText,mediaMeta,freshParticipant} from '../lib/supabase'
+import {supabase,vipActive,vipOrUltra,ultraActive,nickFx,expiryText,mediaMeta,freshParticipant} from '../lib/supabase'
 import {attemptJoinRoom} from '../lib/joinRoom'
 import Avatar from './Avatar'
 import {GiftPicker} from './Gifts'
@@ -34,7 +34,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
   const load=async()=>{
     const [prof,fans,fol,likes,myLike,myFol]=await Promise.all([
       supabase.from('profiles')
-        .select('id,display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,created_at')
+        .select('id,display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until,created_at')
         .eq('id',userId).maybeSingle(),
       supabase.from('friendships').select('*',{count:'exact',head:true}).eq('followed_id',userId),
       supabase.from('friendships').select('*',{count:'exact',head:true}).eq('follower_id',userId),
@@ -91,7 +91,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-300"><X/></button>
         <div className="flex justify-center"><Avatar p={p} size={96}/></div>
         <h2 className="text-2xl font-extrabold mt-3">
-          <span className={fxClass(vipOrUltra(p)?p?.nick_effect:'')}>{p?.display_name||'...'}</span></h2>
+          <span className={nickFx(p)}>{p?.display_name||'...'}</span></h2>
         <div className="flex justify-center gap-2 mt-2 flex-wrap">
           {ultra&&<span className="ultra text-xs font-bold rounded-full px-3 py-1">
             💎 Ultra{expiryText(p.ultra_until)?` · ${expiryText(p.ultra_until)}`:''}</span>}

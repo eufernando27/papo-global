@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {X,Star,Lock,Radio,Heart,Users} from 'lucide-react'
-import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
+import {supabase,LANGS,LEVELS,MEDIA_TYPES,EFFECTS,THEMES,FRAMES,vipOrUltra,ultraActive,effectActive,frameActive,fxClass,frameClass,sha256,LIKE_GOAL,isPermanent,expiryText} from '../lib/supabase'
 import {compressAvatar,compressCover} from '../lib/image'
 import {buyWithStripe} from '../lib/coins'
 import Avatar from './Avatar'
@@ -9,7 +9,7 @@ const Shell=({title,onClose,children})=><div className="fixed inset-0 z-50 bg-bl
 const inp='w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-cyan-400 disabled:opacity-40'
 
 export function CreateRoom({me,onClose,onCreated}){
-  const vip=vipOrUltra(me)
+  const vip=vipOrUltra(me),canFrame=frameActive(me)
   const [topic,setTopic]=useState(''),[language,setL]=useState('Inglês'),[level,setLv]=useState('Qualquer nível'),[max,setMax]=useState(8),[media,setMedia]=useState('all')
   const [password,setPassword]=useState(''),[theme,setTheme]=useState(''),[frame,setFrame]=useState(''),[cover,setCover]=useState(null),[busy,setBusy]=useState(false)
   const go=async()=>{if(!topic.trim()||busy)return;setBusy(true)
@@ -19,7 +19,7 @@ export function CreateRoom({me,onClose,onCreated}){
       if(error){setBusy(false);return alert(error.message)}
       cover_url=supabase.storage.from('covers').getPublicUrl(path).data.publicUrl}
     const password_hash=vip&&password?await sha256(password):null
-    const {data,error}=await supabase.from('rooms').insert({owner_id:me.id,topic:topic.trim(),language,level,max_participants:max,media_type:media,password_hash,cover_url,theme:vip&&theme?theme:null,frame_style:vip&&frame?frame:null}).select().single()
+    const {data,error}=await supabase.from('rooms').insert({owner_id:me.id,topic:topic.trim(),language,level,max_participants:max,media_type:media,password_hash,cover_url,theme:vip&&theme?theme:null,frame_style:canFrame&&frame?frame:null}).select().single()
     setBusy(false);if(error)return alert(error.message);onCreated(data)}
   return <Shell title="Criar novo grupo" onClose={onClose}>
     <input className={inp} placeholder="Tópico (ex: Bate-papo casual)" value={topic} onChange={e=>setTopic(e.target.value)}/>
@@ -38,8 +38,9 @@ export function CreateRoom({me,onClose,onCreated}){
       <p className="text-xs text-amber-300 flex items-center gap-1">{!vip&&<Lock size={12}/>}Recursos Café VIP / Ultra</p>
       <input className={inp} type="password" placeholder="Senha da sala (opcional)" value={password} onChange={e=>setPassword(e.target.value)} disabled={!vip}/>
       <select className={inp} value={theme} onChange={e=>setTheme(e.target.value)} disabled={!vip}>{THEMES.map(t=><option key={t.id} value={t.id} className="text-black">Tema: {t.label}</option>)}</select>
-      <select className={inp} value={frame} onChange={e=>setFrame(e.target.value)} disabled={!vip}>{FRAMES.map(f=><option key={f.id} value={f.id} className="text-black">Moldura animada: {f.label}</option>)}</select>
-      {vip&&frame&&<div className={`rounded-2xl p-4 text-center font-bold bg-white/5 ${frameClass(frame)}`}>{topic.trim()||'Prévia da sua sala'} ✨</div>}
+      <select className={inp} value={frame} onChange={e=>setFrame(e.target.value)} disabled={!canFrame}>{FRAMES.map(f=><option key={f.id} value={f.id} className="text-black">Moldura animada: {f.label}</option>)}</select>
+      {!vip&&canFrame&&<p className="text-xs text-amber-300">🖼️ Moldura da lojinha ativa {expiryText(me.frame_until)} — pode usar nas suas salas!</p>}
+      {canFrame&&frame&&<div className={`rounded-2xl p-4 text-center font-bold bg-white/5 ${frameClass(frame)}`}>{topic.trim()||'Prévia da sua sala'} ✨</div>}
       <label className={`block text-sm ${vip?'text-cyan-300 cursor-pointer':'text-gray-500'}`}>{cover?`Capa: ${cover.name}`:'Foto de capa da sala (opcional)'}<input type="file" accept="image/*" hidden disabled={!vip} onChange={e=>setCover(e.target.files[0]||null)}/></label>
     </div>
     <button onClick={go} disabled={busy} className="neon w-full rounded-xl py-3 font-bold disabled:opacity-40">{busy?'Criando...':'Criar e entrar'}</button></Shell>
@@ -98,6 +99,7 @@ export function Profile({me,onClose,onDone,openCoffee,openClub}){
     const g=await supabase.from('friendships').select('*',{count:'exact',head:true}).eq('follower_id',me.id)
     setLikes(l.count||0);setFans(f.count||0);setFollowing(g.count||0)})()},[])
   const canPhoto=vip||me.photo_unlocked||(likes||0)>=LIKE_GOAL
+  const fxShop=!vip&&effectActive(me)
   const save=async()=>{const {error}=await supabase.from('profiles').update({display_name:name,nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}
   const up=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true)
     let img;try{img=await compressAvatar(f)}catch(err){setBusy(false);return alert(err.message)}
@@ -128,7 +130,13 @@ export function Profile({me,onClose,onDone,openCoffee,openClub}){
         <select className={inp} value={effect} onChange={e=>setEffect(e.target.value)}>{EFFECTS.map(f=><option key={f.id} value={f.id} className="text-black">{f.label}</option>)}</select></label>
       <p className="text-center text-lg font-bold"><span className={fxClass(effect)}>{name||me.display_name}</span>{ultra?<span className="text-fuchsia-300"> 💎</span>:<span className="text-amber-400"> ★</span>}</p>
       <button onClick={save} className="neon w-full rounded-xl py-3 font-bold">Salvar</button></>
-    :<><p className="text-center text-gray-300">{me.display_name}</p><p className="text-sm text-gray-400 text-center">Nome e efeitos no nick são exclusivos do Café VIP.</p>
+    :<><p className="text-center text-lg font-bold"><span className={fxClass(effect)}>{me.display_name}</span></p>
+      {fxShop
+        ?<><label className="block text-sm text-gray-400">Efeito no nick (lojinha 🛍️ {expiryText(me.nick_effect_until)})
+            <select className={inp} value={effect} onChange={e=>setEffect(e.target.value)}>{EFFECTS.map(f=><option key={f.id} value={f.id} className="text-black">{f.label}</option>)}</select></label>
+          <button onClick={async()=>{const {error}=await supabase.from('profiles').update({nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}} className="neon w-full rounded-xl py-3 font-bold">Salvar efeito</button>
+          <p className="text-sm text-gray-400 text-center">Trocar o nome continua exclusivo do Café VIP.</p></>
+        :<p className="text-sm text-gray-400 text-center">Nome e efeitos no nick são do Café VIP — ou compre 7 dias de efeito na lojinha de moedas 🛍️</p>}
       <button onClick={()=>{onClose();openCoffee()}} className="gold w-full rounded-xl py-3 font-bold">☕ Desbloquear com Café — R$ 19,90</button></>}
     <div className="rounded-2xl border border-fuchsia-400/30 p-3 space-y-2">
       <p className="text-sm font-bold flex items-center gap-2"><Radio size={16} className="text-fuchsia-300"/>Minhas lives (Club)</p>
