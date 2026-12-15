@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
-import {X,Megaphone,Users,Trash2} from 'lucide-react'
+import {X,Megaphone,Users,Trash2,Copy} from 'lucide-react'
 import {supabase,vipActive,ultraActive,fxClass} from '../lib/supabase'
+import {WITHDRAW_STATUS,fmtBRL} from '../lib/coins'
 import Avatar from './Avatar'
 
 // Faixa dos gritos na home: os gritos ativos aparecem um por vez,
@@ -31,11 +32,26 @@ export function ShoutBanner(){
 // Só aparece para profiles.is_admin (o banco também bloqueia escrita de não-admin).
 export function AdminPanel({me,online,onClose,onProfile}){
   const [msg,setMsg]=useState(''),[history,setHistory]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('')
+  const [wds,setWds]=useState([]),[wdBusy,setWdBusy]=useState(0),[copied,setCopied]=useState(0)
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*')
     .order('created_at',{ascending:false}).limit(20);setHistory(data||[])}
-  useEffect(()=>{load();const c=supabase.channel('admin-shouts')
+  const loadWds=async()=>{const {data}=await supabase.rpc('admin_list_withdrawals')
+    setWds(Array.isArray(data)?data:[])}
+  useEffect(()=>{load();loadWds();const c=supabase.channel('admin-shouts')
     .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load).subscribe()
     return()=>supabase.removeChannel(c)},[])
+  const decide=async(w,action)=>{
+    const labels={approve:'aprovar',reject:'rejeitar (diamantes voltam p/ pessoa)',
+      paid:'marcar como PAGO (confirme que já mandou o Pix)'}
+    if(!confirm(`${labels[action]} o saque de ${fmtBRL(Number(w.amount_brl))} de ${w.display_name}?`))return
+    let note=null
+    if(action==='reject')note=prompt('Motivo da recusa (a pessoa vê na carteira):','')||null
+    setWdBusy(w.id);setErr('')
+    const {error}=await supabase.rpc('admin_decide_withdrawal',
+      {p_id:w.id,p_action:action,p_note:note})
+    setWdBusy(0);if(error)return setErr(error.message);loadWds()}
+  const copyPix=async w=>{try{await navigator.clipboard.writeText(w.pix_key)
+    setCopied(w.id);setTimeout(()=>setCopied(0),2000)}catch{}}
   const post=async()=>{const t=msg.trim();if(!t||busy)return;setBusy(true);setErr('')
     // entra na rotação: os gritos ativos aparecem um por vez, a cada 4s
     const {error}=await supabase.from('site_shouts').insert({message:t,author_id:me.id,active:true})
@@ -61,6 +77,50 @@ export function AdminPanel({me,online,onClose,onProfile}){
             {p.is_admin&&<span className="text-cyan-300 text-xs font-bold">👑 DONO</span>}
           </div>)}
           {online.length===0&&<p className="text-sm text-gray-500">Ninguém online no momento.</p>}
+        </div>
+      </div>
+      <div className="rounded-2xl border border-emerald-400/30 p-4 space-y-3">
+        <p className="font-bold">💰 Saques de diamantes
+          {wds.some(w=>w.status==='pending')&&
+            <span className="ml-2 text-xs bg-red-500 text-white rounded-full px-2 py-0.5">
+              {wds.filter(w=>w.status==='pending').length} pendente(s)</span>}</p>
+        <p className="text-xs text-gray-400">Aprove, mande o Pix manualmente
+          para a chave da pessoa e depois marque como pago. Rejeitar devolve
+          os diamantes para a carteira dela.</p>
+        <div className="space-y-2 max-h-72 overflow-auto">
+          {wds.map(w=>{const s=WITHDRAW_STATUS[w.status]||WITHDRAW_STATUS.pending
+            return <div key={w.id} className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1.5 text-sm">
+              <div className="flex items-center gap-2">
+                <Avatar p={w} size={28}/>
+                <b className="flex-1 truncate">{w.display_name}</b>
+                <span className={`text-xs font-bold ${s.cls}`}>{s.label}</span></div>
+              <p>💎 {w.diamonds.toLocaleString('pt-BR')} = <b className="text-emerald-300">
+                {fmtBRL(Number(w.amount_brl))}</b>
+                <span className="text-gray-500"> · {new Date(w.created_at)
+                  .toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></p>
+              <p className="flex items-center gap-2 text-xs text-gray-300">
+                <span className="truncate">Pix: <b className="select-all">{w.pix_key}</b></span>
+                <button onClick={()=>copyPix(w)} title="Copiar chave Pix"
+                  className="bg-white/10 rounded-full px-2 py-1 flex items-center gap-1 shrink-0">
+                  <Copy size={11}/>{copied===w.id?'Copiado!':'Copiar'}</button></p>
+              {w.admin_note&&<p className="text-xs text-gray-500">Obs: {w.admin_note}</p>}
+              {(w.status==='pending'||w.status==='approved')&&
+                <div className="flex gap-2 pt-0.5">
+                  {w.status==='pending'&&<button onClick={()=>decide(w,'approve')}
+                    disabled={wdBusy===w.id}
+                    className="flex-1 rounded-lg py-2 font-bold text-xs bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 disabled:opacity-50">
+                    ✅ Aprovar</button>}
+                  {w.status==='approved'&&<button onClick={()=>decide(w,'paid')}
+                    disabled={wdBusy===w.id}
+                    className="flex-1 rounded-lg py-2 font-bold text-xs bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 disabled:opacity-50">
+                    💰 Já paguei o Pix</button>}
+                  <button onClick={()=>decide(w,'reject')} disabled={wdBusy===w.id}
+                    className="flex-1 rounded-lg py-2 font-bold text-xs bg-red-500/15 text-red-200 border border-red-400/40 disabled:opacity-50">
+                    ↩️ Rejeitar</button>
+                </div>}
+            </div>})}
+          {wds.length===0&&<p className="text-sm text-gray-500">
+            Nenhum pedido de saque ainda.</p>}
         </div>
       </div>
       <div className="rounded-2xl border border-fuchsia-400/30 p-4 space-y-3">

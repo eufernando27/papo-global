@@ -1,10 +1,12 @@
 import {useEffect,useState} from 'react'
-import {X,Wallet as WalletIcon,Check,Lock} from 'lucide-react'
+import {X,Wallet as WalletIcon,Check} from 'lucide-react'
 import {supabase} from '../lib/supabase'
-import {MISSIONS,EARN_RULES,claimMission,reasonLabel} from '../lib/coins'
+import {MISSIONS,EARN_RULES,claimMission,reasonLabel,COIN_PACKS,buyCoins,
+  WITHDRAW_MIN,WITHDRAW_STATUS,diamondsToBRL,fmtBRL,requestWithdrawal}
+  from '../lib/coins'
 
-// Carteira 🪙💎 (fase 1): saldo, diamantes, missões diárias com resgate,
-// como ganhar, extrato. Comprar moedas e sacar diamantes: "em breve".
+// Carteira 🪙💎: saldo (compradas x grátis), diamantes (sacáveis x total),
+// comprar pacotes via Pix, sacar diamantes, missões diárias, extrato.
 const todaySP=()=>new Date().toLocaleDateString('en-CA',
   {timeZone:'America/Sao_Paulo'}) // YYYY-MM-DD no fuso de SP (igual ao servidor)
 
@@ -19,18 +21,23 @@ export default function Wallet({me,onClose}){
   const [w,setW]=useState(null),[claimed,setClaimed]=useState({})
   const [ledger,setLedger]=useState([]),[busy,setBusy]=useState('')
   const [hint,setHint]=useState({})
+  const [withdrawals,setWithdrawals]=useState([])
+  const [wdDiamonds,setWdDiamonds]=useState(''),[pixKey,setPixKey]=useState('')
+  const [wdErr,setWdErr]=useState(''),[wdOk,setWdOk]=useState('')
 
   const load=async()=>{
-    const [{data:wallet},{data:missions},{data:rows}]=await Promise.all([
+    const [{data:wallet},{data:missions},{data:rows},{data:wds}]=await Promise.all([
       supabase.rpc('get_my_wallet'),
       supabase.from('daily_missions').select('mission_key')
         .eq('user_id',me.id).eq('day',todaySP()),
       supabase.from('coin_ledger').select('*').eq('user_id',me.id)
         .order('created_at',{ascending:false}).limit(30),
+      supabase.from('withdrawal_requests').select('*').eq('user_id',me.id)
+        .order('created_at',{ascending:false}).limit(10),
     ])
     setW(wallet)
     setClaimed(Object.fromEntries((missions||[]).map(m=>[m.mission_key,true])))
-    setLedger(rows||[])
+    setLedger(rows||[]);setWithdrawals(wds||[])
   }
   useEffect(()=>{load()},[])
 
@@ -47,12 +54,24 @@ export default function Wallet({me,onClose}){
     }
   }
 
-  const soon=(emoji,title,desc)=><div className="flex-1 rounded-2xl bg-white/5 border border-dashed border-white/15 p-3 text-center opacity-80">
-    <div className="text-2xl">{emoji}</div>
-    <div className="font-bold text-sm mt-1">{title}</div>
-    <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
-    <button disabled className="mt-2 text-xs font-bold rounded-full px-3 py-1 bg-white/10 text-gray-400 cursor-not-allowed flex items-center gap-1 mx-auto">
-      <Lock size={11}/>Em breve</button></div>
+  const buy=async plan=>{if(busy)return;setBusy(plan);setWdErr('')
+    try{await buyCoins(plan)}catch(e){setBusy('');setWdErr(e.message)}}
+
+  const cashable=w?.diamonds_cashable??0
+  const wdAmount=parseInt(wdDiamonds,10)||0
+  const hasOpenWd=withdrawals.some(x=>x.status==='pending'||x.status==='approved')
+  const withdraw=async()=>{if(busy)return;setWdErr('');setWdOk('')
+    if(wdAmount<WITHDRAW_MIN)return setWdErr(
+      `Saque mínimo de ${WITHDRAW_MIN.toLocaleString('pt-BR')} diamantes sacáveis (${fmtBRL(diamondsToBRL(WITHDRAW_MIN))}).`)
+    if(wdAmount>cashable)return setWdErr(
+      `Você tem ${cashable.toLocaleString('pt-BR')} diamantes sacáveis.`)
+    if(pixKey.trim().length<3)return setWdErr('Informe sua chave Pix.')
+    setBusy('withdraw')
+    try{const d=await requestWithdrawal(wdAmount,pixKey.trim())
+      setWdOk(`Pedido enviado! ${d.diamonds.toLocaleString('pt-BR')} 💎 = ${fmtBRL(Number(d.amount_brl))} — aguardando análise.`)
+      setWdDiamonds('');load()
+    }catch(e){setWdErr(e.message)}
+    setBusy('')}
 
   return <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
     <div className="glass bg-[#0B0F19] rounded-3xl w-full max-w-md max-h-[92vh] overflow-auto"
@@ -64,10 +83,15 @@ export default function Wallet({me,onClose}){
         <div className="flex gap-3 mt-4">
           <div className="flex-1 glass rounded-2xl p-4 text-center">
             <div className="text-3xl font-extrabold text-amber-300">🪙 {w?.coins??'...'}</div>
-            <div className="text-xs text-gray-400 mt-1">moedas p/ presentes</div></div>
+            <div className="text-xs text-gray-400 mt-1">moedas p/ presentes</div>
+            {w&&<div className="text-[11px] text-gray-500 mt-0.5">
+              💳 {w.paid_coins??0} compradas · 🎮 {w.free_coins??w.coins} grátis</div>}</div>
           <div className="flex-1 glass rounded-2xl p-4 text-center">
             <div className="text-3xl font-extrabold text-cyan-300">💎 {w?.diamonds??'...'}</div>
-            <div className="text-xs text-gray-400 mt-1">diamantes de presentes</div></div>
+            <div className="text-xs text-gray-400 mt-1">diamantes de presentes</div>
+            {w&&<div className="text-[11px] text-emerald-300 mt-0.5">
+              💰 {(w.diamonds_cashable??0).toLocaleString('pt-BR')} sacáveis
+              {' '}({fmtBRL(diamondsToBRL(w.diamonds_cashable??0))})</div>}</div>
         </div>
         <p className="text-center text-sm mt-3">
           {w?.streak>0
@@ -112,10 +136,76 @@ export default function Wallet({me,onClose}){
           </div>
         </section>
 
-        <div className="flex gap-3">
-          {soon('💳','Comprar moedas','Pacotes de moedas via Pix p/ presentear mais.')}
-          {soon('💰','Sacar diamantes','Transforme diamantes em dinheiro via Pix.')}
-        </div>
+        <section className="space-y-2">
+          <h3 className="font-bold">💳 Comprar moedas</h3>
+          <div className="flex gap-2">
+            {COIN_PACKS.map(p=><button key={p.plan} onClick={()=>buy(p.plan)}
+              disabled={!!busy}
+              className="flex-1 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3 text-center hover:border-amber-300 disabled:opacity-50">
+              {p.tag&&<div className="text-[10px] font-bold text-amber-300">{p.tag}</div>}
+              <div className="text-xl font-extrabold text-amber-300">
+                🪙 {p.coins.toLocaleString('pt-BR')}</div>
+              <div className="font-bold text-sm">{busy===p.plan?'Abrindo...':p.price}</div>
+              <div className="text-[10px] text-gray-500">{p.per}</div>
+            </button>)}
+          </div>
+          <p className="text-xs text-gray-500">Pagamento via Mercado Pago (Pix ou
+            cartão). As moedas caem na carteira automaticamente após a aprovação.
+            Moedas compradas são gastas primeiro ao presentear — e são elas que
+            geram diamantes sacáveis para quem recebe. 🎁</p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="font-bold">💰 Sacar diamantes</h3>
+          <div className="rounded-2xl bg-white/5 border border-emerald-400/20 p-3 space-y-2.5">
+            <p className="text-sm text-gray-300">
+              Você tem <b className="text-cyan-300">💎 {(w?.diamonds??0).toLocaleString('pt-BR')}</b> no
+              total, sendo <b className="text-emerald-300">{cashable.toLocaleString('pt-BR')} sacáveis</b>{' '}
+              ({fmtBRL(diamondsToBRL(cashable))}).
+              {(w?.diamonds_locked??0)>0&&<> Os outros {(w.diamonds_locked).toLocaleString('pt-BR')} vieram
+                de moedas grátis (jogos/missões) e não viram dinheiro.</>}</p>
+            <p className="text-xs text-gray-400">Regras: <b>100 diamantes sacáveis =
+              R$ 3,50</b> · saque mínimo de <b>1.000 💎 (R$ 35,00)</b> · só é sacável
+              o diamante gerado por presente pago com moeda comprada · o pedido passa
+              por análise e o Pix é enviado manualmente após a aprovação.</p>
+            {hasOpenWd
+              ?<p className="text-sm text-amber-300">⏳ Você já tem um saque em
+                andamento — aguarde ele ser concluído para pedir outro.</p>
+              :<>
+                <div className="flex gap-2">
+                  <input type="number" min={WITHDRAW_MIN} step="100"
+                    placeholder={`Diamantes (mín. ${WITHDRAW_MIN.toLocaleString('pt-BR')})`}
+                    value={wdDiamonds} onChange={e=>setWdDiamonds(e.target.value)}
+                    className="flex-1 min-w-0 rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-emerald-400 text-sm"/>
+                  <button onClick={()=>setWdDiamonds(String(cashable))}
+                    className="text-xs bg-white/10 rounded-xl px-3 font-bold">Tudo</button>
+                </div>
+                <input placeholder="Sua chave Pix (CPF, e-mail, celular ou aleatória)"
+                  value={pixKey} onChange={e=>setPixKey(e.target.value)} maxLength={140}
+                  className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-emerald-400 text-sm"/>
+                <button onClick={withdraw} disabled={busy==='withdraw'}
+                  className="w-full rounded-xl py-3 font-extrabold text-sm text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-90 disabled:opacity-50">
+                  {busy==='withdraw'?'Enviando pedido...'
+                    :wdAmount>0?`Pedir saque de ${fmtBRL(diamondsToBRL(wdAmount))} via Pix`
+                    :'Pedir saque via Pix'}</button>
+              </>}
+            {wdErr&&<p className="text-sm text-red-300">{wdErr}</p>}
+            {wdOk&&<p className="text-sm text-emerald-300">{wdOk}</p>}
+            {withdrawals.length>0&&<div className="space-y-1.5 pt-1">
+              <p className="text-xs font-bold text-gray-400">Meus saques</p>
+              {withdrawals.map(x=>{const s=WITHDRAW_STATUS[x.status]||WITHDRAW_STATUS.pending
+                return <div key={x.id} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 min-w-0 truncate">
+                    💎 {x.diamonds.toLocaleString('pt-BR')} · {fmtBRL(Number(x.amount_brl))}
+                    <span className="text-gray-500"> · {new Date(x.created_at)
+                      .toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})}</span>
+                    {x.admin_note&&<span className="block text-xs text-gray-500 truncate">
+                      {x.admin_note}</span>}</span>
+                  <span className={`text-xs font-bold whitespace-nowrap ${s.cls}`}>{s.label}</span>
+                </div>})}
+            </div>}
+          </div>
+        </section>
 
         <section className="space-y-2">
           <h3 className="font-bold">🧾 Extrato</h3>

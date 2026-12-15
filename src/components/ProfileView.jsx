@@ -150,7 +150,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
             <div className="font-extrabold text-lg text-cyan-300">
               {giftStats?giftStats.diamonds:'...'}</div>
             <div className="text-xs text-gray-400">diamantes acumulados</div>
-            <div className="text-[11px] text-gray-500 mt-1">Saque via Pix: em breve 💰</div>
+            <div className="text-[11px] text-gray-500 mt-1">Sacáveis via Pix na carteira 💰</div>
           </div>
           <div className="flex-1 rounded-2xl bg-fuchsia-400/5 border border-fuchsia-400/30 p-3 text-center">
             <div className="text-2xl">🎁</div>
