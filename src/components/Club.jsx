@@ -1,0 +1,173 @@
+import {useEffect,useRef,useState} from 'react'
+import Peer from 'peerjs'
+import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio} from 'lucide-react'
+import {supabase,ultraActive} from '../lib/supabase'
+import Avatar from './Avatar'
+
+const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
+// Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
+const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height=2
+  const s=c.captureStream(1)
+  try{const ac=new AudioContext(),o=ac.createOscillator(),g=ac.createGain(),d=ac.createMediaStreamDestination()
+    g.gain.value=0;o.connect(g);g.connect(d);o.start();s.addTrack(d.stream.getAudioTracks()[0])}catch{}
+  return s}
+
+// Palco de uma live: host transmite câmera/mic; espectador só assiste.
+// Chat e contagem de espectadores via canal Realtime (broadcast + presence).
+function Stage({me,live,hosting,onExit}){
+  const [stream,setStream]=useState(null),[viewers,setViewers]=useState(0),[msgs,setMsgs]=useState([])
+  const [txt,setTxt]=useState(''),[mic,setMic]=useState(true),[cam,setCam]=useState(true)
+  const [err,setErr]=useState(''),[ended,setEnded]=useState(false)
+  const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
+  useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
+
+  useEffect(()=>{let dead=false;const c=R.current
+    const ch=supabase.channel('club-live-'+live.id,{config:{broadcast:{self:true},presence:{key:me.id}}})
+      .on('broadcast',{event:'chat'},({payload})=>setMsgs(m=>[...m.slice(-99),payload]))
+      .on('presence',{event:'sync'},()=>setViewers(Math.max(0,Object.keys(ch.presenceState()).length-1)))
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
+        p=>{if(!p.new.active&&!hosting)setEnded(true)})
+      .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,name:me.display_name,host:hosting})})
+    c.ch=ch
+    ;(async()=>{
+      if(hosting){
+        let local
+        try{local=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
+        catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)}
+          catch{return setErr('Sem acesso ao microfone/câmera. Permita no navegador e tente de novo.')}}
+        if(dead){local.getTracks().forEach(t=>t.stop());return}
+        c.local=local;setStream(local)
+        const peer=new Peer(live.peer_id,ICE);c.peer=peer
+        peer.on('call',call=>{c.calls[call.peer]=call;call.answer(c.local)
+          call.on('close',()=>delete c.calls[call.peer])})
+        peer.on('error',e=>setErr('Erro de conexão: '+e.type))
+      }else{
+        const peer=new Peer(ICE);c.peer=peer
+        let tries=0
+        const callHost=()=>{if(dead)return
+          const call=peer.call(live.peer_id,dummyStream());if(!call)return
+          c.call=call
+          call.on('stream',s=>setStream(s))
+          call.on('close',()=>{if(!dead)setEnded(true)})}
+        peer.on('open',callHost)
+        peer.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<5)setTimeout(callHost,2000)
+          else if(!dead)setErr('Não consegui conectar na live ('+e.type+').')})
+      }
+    })()
+    const bye=()=>{if(hosting)supabase.from('lives')
+      .update({active:false,ended_at:new Date().toISOString()}).eq('id',live.id)}
+    window.addEventListener('pagehide',bye)
+    return()=>{dead=true;window.removeEventListener('pagehide',bye);bye()
+      c.call?.close();Object.values(c.calls).forEach(x=>x.close());c.peer?.destroy()
+      c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
+  },[])
+
+  const send=()=>{const t=txt.trim();if(!t)return;setTxt('')
+    R.current.ch?.send({type:'broadcast',event:'chat',payload:{name:me.display_name,text:t,host:hosting}})}
+  const toggleMic=()=>{const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
+  const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v)}
+  const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
+
+  return <div className="p-4 max-w-6xl mx-auto space-y-3">
+    <div className="flex items-center gap-3 flex-wrap">
+      <span className="live-dot"/><b className="text-lg">{live.title}</b>
+      <span className="text-sm text-gray-400 flex items-center gap-1"><Eye size={15}/>{viewers} assistindo</span>
+      {err&&<span className="text-sm text-red-400">{err}</span>}
+      <button onClick={onExit} className="ml-auto bg-red-600 rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center">
+        <PhoneOff size={15}/>{hosting?'Encerrar live':'Sair'}</button>
+    </div>
+    <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
+      <div className="relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center frame-galaxy">
+        {stream&&!ended
+          ?<video ref={vidRef} autoPlay playsInline controls={!hosting} muted={hosting}
+              className="absolute inset-0 w-full h-full object-cover"/>
+          :<p className="text-gray-400 text-sm px-4 text-center">
+              {ended?'🔴 A live terminou. Obrigado por assistir!':'Conectando na live...'}</p>}
+        <span className="absolute top-2 left-2 bg-red-600 text-white text-xs font-bold rounded px-2 py-0.5">AO VIVO</span>
+      </div>
+      <div className="glass rounded-2xl flex flex-col p-3 h-72 lg:h-auto min-h-0">
+        <b className="text-sm mb-2">💬 Chat da live</b>
+        <div className="flex-1 overflow-auto space-y-1.5 text-sm">
+          {msgs.length===0&&<p className="text-gray-500 text-xs">Seja o primeiro a comentar!</p>}
+          {msgs.map((m,i)=><div key={i}><b className={m.host?'text-fuchsia-300':'text-indigo-300'}>
+            {m.name}{m.host?' 💎':''}</b> <span>{m.text}</span></div>)}
+          <div ref={endRef}/></div>
+        <div className="flex gap-2 pt-2">
+          <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()}
+            placeholder="Comentar na live..." maxLength={200}
+            className="flex-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none"/>
+          <button onClick={send} className="neon rounded-xl px-3"><Send size={18}/></button>
+        </div>
+      </div>
+    </div>
+    {hosting&&<div className="flex justify-center gap-3">
+      <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
+      <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
+    </div>}
+  </div>
+}
+
+// Aba Club: todo mundo entra e assiste; só Ultra ativo abre live.
+export default function Club({me,openCoffee}){
+  const ultra=ultraActive(me)
+  const [lives,setLives]=useState([]),[stage,setStage]=useState(null) // {live,hosting}
+  const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
+  const load=async()=>{const since=new Date(Date.now()-12*3600e3).toISOString()
+    const {data}=await supabase.from('lives')
+      .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)')
+      .eq('active',true).gte('started_at',since).order('started_at',{ascending:false})
+    setLives(data||[])}
+  useEffect(()=>{load();const c=supabase.channel('club')
+    .on('postgres_changes',{event:'*',schema:'public',table:'lives'},load).subscribe()
+    const iv=setInterval(load,30000)
+    return()=>{supabase.removeChannel(c);clearInterval(iv)}},[])
+
+  const startLive=async()=>{if(busy)return;setBusy(true);setErr('')
+    const peer_id=`live-${me.id}-${Math.random().toString(36).slice(2,8)}`
+    const {data,error}=await supabase.from('lives')
+      .insert({host_id:me.id,peer_id,title:title.trim()||`Live de ${me.display_name}`})
+      .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').single()
+    setBusy(false)
+    if(error)return setErr(error.message.includes('lives_one_active')
+      ?'Você já tem uma live ativa. Encerre ela antes de abrir outra.':error.message)
+    setStage({live:data,hosting:true})}
+
+  if(stage)return <Stage me={me} live={stage.live} hosting={stage.hosting}
+    onExit={()=>{setStage(null);load()}}/>
+
+  return <div className="p-4 max-w-6xl mx-auto space-y-4">
+    <div className="rounded-2xl p-5 frame-galaxy bg-white/5">
+      <h2 className="text-2xl font-extrabold">🎥 Club</h2>
+      <p className="text-sm text-gray-300 mt-1">Lives ao vivo da comunidade. Todo mundo assiste e comenta —
+        só membro <b className="text-fuchsia-300">💎 Ultra</b> transmite.</p>
+      {ultra?<div className="flex gap-2 mt-4 flex-wrap">
+          <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={80}
+            placeholder="Título da sua live (ex: Conversação em inglês ao vivo)"
+            className="flex-1 min-w-56 rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-fuchsia-400"/>
+          <button onClick={startLive} disabled={busy}
+            className="ultra rounded-xl px-5 py-3 font-bold flex gap-2 items-center disabled:opacity-40">
+            <Radio size={18}/>{busy?'Abrindo...':'Entrar ao vivo'}</button>
+        </div>
+      :<button onClick={openCoffee} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
+          💎 Virar Ultra e fazer lives — R$ 49,90/mês</button>}
+      {err&&<p className="text-sm text-red-300 mt-2">{err}</p>}
+    </div>
+    {lives.length===0
+      ?<p className="text-gray-500">Nenhuma live agora. {ultra?'Seja o primeiro a entrar ao vivo!':'Volte daqui a pouco ou vire Ultra para transmitir.'}</p>
+      :<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {lives.map(l=><div key={l.id} className="glass rounded-2xl p-4 space-y-3 frame-galaxy">
+          <div className="flex items-center gap-2"><span className="live-dot"/>
+            <span className="text-red-400 text-xs font-bold">AO VIVO</span>
+            <span className="text-xs text-gray-500 ml-auto">
+              desde {new Date(l.started_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></div>
+          <h3 className="font-bold text-lg">{l.title}</h3>
+          <div className="flex items-center gap-2"><Avatar p={l.host} size={34}/>
+            <span className="text-sm">{l.host?.display_name} <span className="text-fuchsia-300 font-bold">💎</span></span></div>
+          <button onClick={()=>setStage({live:l,hosting:l.host_id===me.id})}
+            className="ultra w-full rounded-xl py-2.5 font-bold text-sm">
+            {l.host_id===me.id?'Voltar para minha live':'▶ Assistir'}</button>
+        </div>)}
+      </div>}
+  </div>
+}

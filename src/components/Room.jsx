@@ -1,16 +1,16 @@
 import {useEffect,useRef,useState} from 'react'
 import Peer from 'peerjs'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX} from 'lucide-react'
-import {supabase,EMOJIS,vipActive,fxClass} from '../lib/supabase'
+import {supabase,EMOJIS,vipActive,vipOrUltra,ultraActive,fxClass,frameClass} from '../lib/supabase'
 import Avatar from './Avatar'
 
 function Tile({p,stream,self,speaking,camOff,tag}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
   const hasVid=stream?.getVideoTracks().length>0&&!camOff
-  return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${vipActive(p?.profiles)?'border-amber-400':''}`}>
+  return <div className={`relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center ${speaking?'ring-4 ring-emerald-400':''} ${ultraActive(p?.profiles)?'border-fuchsia-400':vipActive(p?.profiles)?'border-amber-400':''}`}>
     <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
-    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><span className={fxClass(vipActive(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</span>{vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
+    <div className="absolute bottom-1 left-2 text-xs bg-black/60 rounded px-2 py-0.5 flex gap-1 items-center"><span className={fxClass(vipOrUltra(p?.profiles)?p?.profiles?.nick_effect:'')}>{p?.profiles?.display_name}</span>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300"/>}{tag}</div></div>
 }
 
 export default function Room({room,me,onLeave}){
@@ -20,7 +20,7 @@ export default function Room({room,me,onLeave}){
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef()
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role)
 
-  const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipActive(me),author_effect:vipActive(me)?me.nick_effect||null:null,content,system:true})
+  const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content,system:true})
   const detect=(id,stream)=>{if(!stream.getAudioTracks().length)return
     const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=256;ac.createMediaStreamSource(stream).connect(an)
     const buf=new Uint8Array(an.frequencyBinCount)
@@ -28,7 +28,7 @@ export default function Room({room,me,onLeave}){
     R.current.stops.push(()=>{clearInterval(iv);ac.close()})}
   const addStream=(id,s)=>{setStreams(o=>{if(o[id]===s)return o;return {...o,[id]:s}});if(!R.current.det?.[id]){(R.current.det??={})[id]=1;detect(id,s)}}
 
-  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,nick_effect)').eq('room_id',room.id).order('joined_at')
+  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect)').eq('room_id',room.id).order('joined_at')
     const list=data||[];setPeople(list)
     if(list.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current)onLeave()}
 
@@ -60,7 +60,7 @@ export default function Room({room,me,onLeave}){
     window.addEventListener('pagehide',bye)
     return()=>{dead=true;window.removeEventListener('pagehide',bye)
       say(`${me.display_name} saiu da sala`)
-      bye().then(async()=>{const {count}=await supabase.from('room_participants').select('*',{count:'exact',head:true}).eq('room_id',room.id);if(!count)await supabase.from('rooms').delete().eq('id',room.id)})
+      bye() // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
       c.stops.forEach(f=>f());c.peer?.destroy();c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
@@ -73,7 +73,7 @@ export default function Room({room,me,onLeave}){
       put(t);addStream(myPeer,s)
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
   const send=async()=>{const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
-    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipActive(me),author_effect:vipActive(me)?me.nick_effect||null:null,content:t})}
+    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:vipOrUltra(me)?me.nick_effect||null:null,content:t})}
   const kick=p=>supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',p.user_id)
   const promote=p=>supabase.from('room_participants').update({role:'coowner'}).eq('room_id',room.id).eq('user_id',p.user_id)
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
@@ -82,7 +82,7 @@ export default function Room({room,me,onLeave}){
 
   return <div className={`h-screen flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
     <div className="flex-1 flex flex-col p-3 min-h-0">
-      <div className={`mb-2 ${room.cover_url?'rounded-xl px-3 py-3':''}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>{err&&<span className="text-xs text-red-400 ml-2">{err}</span>}</div>
+      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>{err&&<span className="text-xs text-red-400 ml-2">{err}</span>}</div>
       <div className="flex-1 overflow-auto grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 content-start">
         {people.map(p=>{const self=p.user_id===me.id,id=p.peer_id
           return <Tile key={p.user_id} p={p} stream={streams[id]} self={self} speaking={speaking[id]} camOff={camOff[id]}

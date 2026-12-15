@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {X} from 'lucide-react'
-import {supabase,vipActive,fxClass} from '../lib/supabase'
+import {supabase,vipActive,vipOrUltra,ultraActive,fxClass} from '../lib/supabase'
 import Avatar from './Avatar'
 export default function Social({me,online,onClose}){
   const [tab,setTab]=useState('online'),[fol,setFol]=useState([]),[fans,setFans]=useState([]),[where,setWhere]=useState({})
@@ -21,6 +21,6 @@ export default function Social({me,online,onClose}){
     <div className="flex gap-1 text-xs mb-3 flex-wrap">{[['online','Online'],['friends','Amigos'],['following','Seguindo'],['fans','Seguidores']].map(([k,l])=><button key={k} onClick={()=>setTab(k)} className={`px-3 py-1 rounded-full ${tab===k?'neon text-white':'bg-white/10'}`}>{l}</button>)}</div>
     <div className="overflow-auto space-y-2">{list.length===0&&<p className="text-sm text-gray-500">Ninguém aqui ainda.</p>}
       {list.map(p=><div key={p.id} className="flex items-center gap-2"><Avatar p={p} size={36}/>
-        <div className="flex-1 min-w-0"><div className="truncate text-sm"><span className={fxClass(vipActive(p)?p.nick_effect:'')}>{p.display_name}</span>{vipActive(p)&&<span className="text-amber-400"> ★</span>}</div>{where[p.id]&&<div className="text-xs text-cyan-300 truncate">Na sala: {where[p.id]}</div>}</div>
+        <div className="flex-1 min-w-0"><div className="truncate text-sm"><span className={fxClass(vipOrUltra(p)?p.nick_effect:'')}>{p.display_name}</span>{ultraActive(p)?<span className="text-fuchsia-300"> 💎</span>:vipActive(p)&&<span className="text-amber-400"> ★</span>}</div>{where[p.id]&&<div className="text-xs text-cyan-300 truncate">Na sala: {where[p.id]}</div>}</div>
         <button onClick={()=>isF(p.id)?unfollow(p.id):follow(p.id)} className="text-xs bg-white/10 rounded-full px-3 py-1">{isF(p.id)?'Deixar':'Seguir'}</button></div>)}</div></div>
 }
