@@ -35,21 +35,19 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 @keyframes frame-slide{to{background-position:0 0,300% 0}}
 /* Grito na home: faixa refinada — navy, fio de gradiente da marca
    (ciano→violeta→magenta) só na borda e no selo, texto sólido e nítido */
-.shout{position:relative;overflow:hidden;border-radius:.9rem;border:2px solid #ffe600;
-  background:radial-gradient(120% 180% at 50% 0%,rgba(255,230,0,.10),transparent 60%),linear-gradient(180deg,#101827,#0d1424);
-  box-shadow:0 0 14px rgba(255,230,0,.55),0 0 34px rgba(255,200,0,.28),inset 0 0 18px rgba(255,230,0,.12);
-  animation:shout-neon 2.4s ease-in-out infinite}
-@keyframes shout-neon{50%{box-shadow:0 0 22px rgba(255,230,0,.8),0 0 48px rgba(255,200,0,.4),inset 0 0 24px rgba(255,230,0,.18)}}
+.shout{position:relative;overflow:hidden;border-radius:.9rem;border:1px solid rgba(255,255,255,.10);
+  background:linear-gradient(180deg,#101827,#0d1424);
+  box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .shout-inner{display:flex;align-items:center;justify-content:center;gap:.65rem;padding:.62rem 1rem}
 .shout-badge{flex:none;width:1.85rem;height:1.85rem;border-radius:9999px;display:grid;place-items:center;font-size:.92rem;
-  background:rgba(255,230,0,.14);border:1px solid rgba(255,230,0,.7);box-shadow:0 0 10px rgba(255,230,0,.5)}
-.shout-text{font-weight:800;font-size:clamp(.98rem,2.7vw,1.18rem);line-height:1.35;letter-spacing:.01em;color:#ffffff;text-align:center;text-wrap:balance}
+  background:rgba(255,230,0,.10);border:1px solid rgba(255,230,0,.35)}
+.shout-text{font-weight:800;font-size:clamp(.98rem,2.7vw,1.18rem);line-height:1.35;letter-spacing:.01em;color:#ffe600;text-shadow:0 0 6px rgba(255,230,0,.85),0 0 14px rgba(255,210,0,.55),0 0 28px rgba(255,190,0,.35);text-align:center;text-wrap:balance}
 .shout-in{animation:shout-in .35s ease-out both}
 @keyframes shout-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .shout-dots{display:flex;gap:5px;justify-content:center;padding-bottom:.55rem;margin-top:-.25rem}
 .shout-dot{width:6px;height:6px;border-radius:9999px;background:rgba(255,255,255,.22);transition:all .3s}
-.shout-dot.on{background:#ffe600;width:16px;box-shadow:0 0 8px rgba(255,230,0,.8)}
-@media (prefers-reduced-motion:reduce){.shout,.shout-in{animation:none}}
+.shout-dot.on{background:#ffe600;width:16px}
+@media (prefers-reduced-motion:reduce){.shout-in{animation:none}}
 /* Coração de curtida */
 .like-pop{animation:like-pop .35s cubic-bezier(.2,2,.4,1)}
 @keyframes like-pop{0%{transform:scale(.6)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
