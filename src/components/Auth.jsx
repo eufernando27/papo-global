@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import {supabase} from '../lib/supabase'
+import Logo from './Logo'
 export default function Auth(){
   const [mode,setMode]=useState('in'),[email,setEmail]=useState(''),[pass,setPass]=useState(''),[name,setName]=useState(''),[msg,setMsg]=useState('')
   const go=async e=>{e.preventDefault();setMsg('')
@@ -8,7 +9,7 @@ export default function Auth(){
   const magic=async()=>{const {error}=await supabase.auth.signInWithOtp({email,options:{data:{display_name:name||email.split('@')[0]}}});setMsg(error?error.message:'Link enviado para seu e-mail.')}
   const inp='w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-cyan-400'
   return <div className="min-h-screen flex items-center justify-center p-4"><form onSubmit={go} className="glass rounded-3xl p-8 w-full max-w-sm space-y-4">
-    <h1 className="text-3xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">🌎 Papo Global</h1>
+    <div className="flex flex-col items-center gap-2"><Logo size={84}/><h1 className="text-3xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</h1></div>
     <p className="text-sm text-gray-400">Pratique idiomas por voz e vídeo com o mundo.</p>
     {mode==='up'&&<input className={inp} placeholder="Seu nome" value={name} onChange={e=>setName(e.target.value)} required/>}
     <input className={inp} type="email" placeholder="E-mail" value={email} onChange={e=>setEmail(e.target.value)} required/>
