@@ -2,9 +2,8 @@ import {Instagram,LifeBuoy,FileText} from 'lucide-react'
 import Logo from './Logo'
 import {TERMS_URL} from '../lib/terms'
 
-// ⚠️ TROCAR pela URL real do canal/bot de suporte 24h no Telegram
-// quando o Fernando passar o link definitivo.
-const SUPORTE_TELEGRAM_URL='https://t.me/papoglobal'
+// Canal de suporte 24h no Telegram (link definitivo do Fernando).
+const SUPORTE_TELEGRAM_URL='https://t.me/papoglobalsite'
 
 // Rodapé discreto das páginas principais (lobby/Club/Loja e visitante).
 // Não aparece dentro das salas p/ não poluir a conversa.
