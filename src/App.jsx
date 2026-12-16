@@ -15,6 +15,7 @@ import {CreateRoom,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
 import Shop from './components/Shop'
 import TermsGate from './components/TermsGate'
+import {TERMS_VERSION} from './lib/terms'
 import Footer from './components/Footer'
 
 export default function App(){
@@ -125,7 +126,7 @@ export default function App(){
   if(!isGuest&&!me)return <p className="p-8">Carregando perfil...</p>
   // Aceite dos Termos: contas antigas e 1º acesso via Google/Facebook/
   // celular/link mágico sem aceite registrado ficam bloqueados aqui.
-  if(me&&!me.terms_accepted_at)return <TermsGate onAccepted={loadMe}/>
+  if(me&&me.terms_version!==TERMS_VERSION)return <TermsGate onAccepted={loadMe}/>
   const socialEl=social&&me&&<Social me={me} online={online} unread={unread} dmTarget={dmTarget} onProfile={openProfile} onDmPeer={id=>dmPeerRef.current=id} onRead={id=>setUnread(u=>{const n={...u};delete n[id];return n})} onClose={()=>{setSocial(false);dmPeerRef.current=null}}/>
   const profileEl=profileUser&&me&&<ProfileView me={me} user={profileUser} currentRoomId={room?.id} onClose={()=>setProfileUser(null)} onJoinRoom={switchRoom} onDm={openDm}/>
   // Barra superior: visível também dentro da sala (compacta no
