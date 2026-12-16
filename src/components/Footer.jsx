@@ -1,6 +1,10 @@
-import {Instagram,Mail,FileText} from 'lucide-react'
+import {Instagram,LifeBuoy,FileText} from 'lucide-react'
 import Logo from './Logo'
 import {TERMS_URL} from '../lib/terms'
+
+// ⚠️ TROCAR pela URL real do canal/bot de suporte 24h no Telegram
+// quando o Fernando passar o link definitivo.
+const SUPORTE_TELEGRAM_URL='https://t.me/papoglobal'
 
 // Rodapé discreto das páginas principais (lobby/Club/Loja e visitante).
 // Não aparece dentro das salas p/ não poluir a conversa.
@@ -20,8 +24,8 @@ export default function Footer(){
           <Instagram size={16} className="text-pink-400"/> @papoglobal.site</a>
         <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" className={link}>
           <FileText size={16} className="text-cyan-300"/> Termos de Uso</a>
-        <a href="mailto:contatofernandoalvesamarante@gmail.com" className={link}>
-          <Mail size={16} className="text-violet-300"/> contatofernandoalvesamarante@gmail.com</a>
+        <a href={SUPORTE_TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={link}>
+          <LifeBuoy size={16} className="text-violet-300"/> Suporte</a>
       </nav>
     </div>
     <div className="border-t border-white/5 py-3 text-center text-xs text-gray-600">
