@@ -22,7 +22,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
 
   const loadRoom=async()=>{
     const {data}=await supabase.from('room_participants')
-      .select('room_id,last_seen,rooms(id,owner_id,topic,language,level,max_participants,media_type,password_hash,is_private,cover_url,theme,frame_style)')
+      .select('room_id,last_seen,rooms(id,owner_id,topic,language,level,max_participants,media_type,password_hash,is_private,cover_url,theme,frame_style,is_official,official_slot)')
       .eq('user_id',userId)
     const fresh=(data||[]).filter(freshParticipant)
       .sort((a,b)=>new Date(b.last_seen||0)-new Date(a.last_seen||0))

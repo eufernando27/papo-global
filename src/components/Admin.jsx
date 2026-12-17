@@ -36,13 +36,21 @@ export function ShoutBanner(){
 export function AdminPanel({me,online,onClose,onProfile}){
   const [msg,setMsg]=useState(''),[history,setHistory]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('')
   const [wds,setWds]=useState([]),[wdBusy,setWdBusy]=useState(0),[copied,setCopied]=useState(0)
+  const [arrivals,setArrivals]=useState([])
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*')
     .order('created_at',{ascending:false}).limit(20);setHistory(data||[])}
   const loadWds=async()=>{const {data}=await supabase.rpc('admin_list_withdrawals')
     setWds(Array.isArray(data)?data:[])}
-  useEffect(()=>{load();loadWds();const c=supabase.channel('admin-shouts')
-    .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load).subscribe()
+  const loadArrivals=async()=>{const {data}=await supabase.from('arrival_events')
+    .select('*').order('created_at',{ascending:false}).limit(20)
+    setArrivals(data||[])}
+  useEffect(()=>{load();loadWds();loadArrivals();const c=supabase.channel('admin-shouts')
+    .on('postgres_changes',{event:'*',schema:'public',table:'site_shouts'},load)
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'arrival_events'},loadArrivals)
+    .subscribe()
     return()=>supabase.removeChannel(c)},[])
+  const markSeen=async()=>{await supabase.from('arrival_events')
+    .update({seen_at:new Date().toISOString()}).is('seen_at',null);loadArrivals()}
   const decide=async(w,action)=>{
     const labels={approve:'aprovar',reject:'rejeitar (diamantes voltam p/ pessoa)',
       paid:'marcar como PAGO (confirme que já mandou o Pix)'}
@@ -81,6 +89,26 @@ export function AdminPanel({me,online,onClose,onProfile}){
           </div>)}
           {online.length===0&&<p className="text-sm text-gray-500">Ninguém online no momento.</p>}
         </div>
+      </div>
+      <div className="rounded-2xl border border-cyan-400/30 p-4 space-y-2">
+        <p className="font-bold">🌎 Chegadas na sala oficial
+          {arrivals.some(a=>!a.seen_at)&&
+            <span className="ml-2 text-xs bg-red-500 text-white rounded-full px-2 py-0.5 animate-pulse">
+              {arrivals.filter(a=>!a.seen_at).length} nova(s)</span>}</p>
+        <p className="text-xs text-gray-400">Quem entrou na sala oficial 24h.
+          Entra lá e fala com a pessoa — é isso que faz ela voltar amanhã!</p>
+        <div className="space-y-1.5 max-h-44 overflow-auto">
+          {arrivals.map(a=><div key={a.id} className={`flex items-center gap-2 text-sm ${a.seen_at?'opacity-60':''}`}>
+            <span>{a.is_new_account?'🆕':'👋'}</span>
+            <b className="truncate">{a.display_name||'Visitante'}</b>
+            <span className="text-xs text-gray-400">visita {a.visit_number||1}
+              {(a.official_slot||1)>1?` · Sala ${a.official_slot}`:''} · {new Date(a.created_at)
+                .toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>
+          </div>)}
+          {arrivals.length===0&&<p className="text-sm text-gray-500">Ninguém chegou ainda — divulga o site! 📣</p>}
+        </div>
+        {arrivals.some(a=>!a.seen_at)&&<button onClick={markSeen}
+          className="bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1.5 text-xs font-bold">Marcar como vistas</button>}
       </div>
       <div className="rounded-2xl border border-emerald-400/30 p-4 space-y-3">
         <p className="font-bold">💰 Saques de diamantes

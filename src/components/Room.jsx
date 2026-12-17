@@ -7,7 +7,8 @@ import FollowButton from './FollowButton'
 import Games from './Games'
 import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
-import {completeMission} from '../lib/coins'
+import {completeMission,coinToast} from '../lib/coins'
+import {BOT_PERSON,botScript,speakBot,stopBotVoice,botVoiceOn,setBotVoice,encontroText} from '../lib/globalBot'
 import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
@@ -29,7 +30,9 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
   // ProfileView da barra de amigos. Ações rápidas (seguir, presente,
   // mutar, promover, kick/ban) ficam nos botõezinhos fora da área
   // clicável da foto — moderação não se perde em nenhum layout.
-  const open=()=>onProfile?.({id:p.user_id,...p?.profiles})
+  const isBot=p?.role==='bot'
+  const open=()=>{if(!isBot)onProfile?.({id:p.user_id,...p?.profiles})}
+  const botFace=sz=><span style={{fontSize:sz*0.62,lineHeight:1}} className="flex items-center justify-center w-full h-full" title="Global, o robô parceiro da sala oficial">🤖</span>
   const label=self?'Ver meu perfil':`Ver perfil de ${p?.profiles?.display_name||''}`
   const badges=<>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400 shrink-0"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300 shrink-0"/>}{p?.muted&&<span title="Silenciado pelo moderador — só assistindo" className="text-[11px] shrink-0">🔇</span>}</>
   const nameBtn=(cls='')=><button onClick={open} title="Ver perfil" className={`truncate ${nickFx(p?.profiles)} ${cls}`}>{p?.profiles?.display_name}</button>
@@ -39,7 +42,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
     <button type="button" onClick={open} title={label} aria-label={label}
       className={`relative w-[72px] h-[72px] rounded-full overflow-hidden shrink-0 cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300 ${speaking?'ring-4 ring-emerald-400':''}`}>
       <video ref={r} autoPlay playsInline muted={self||!!p?.muted} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
-      {!hasVid&&<Avatar p={p?.profiles} size={72} speaking={speaking}/>}
+      {!hasVid&&(isBot?botFace(72):<Avatar p={p?.profiles} size={72} speaking={speaking}/>)}
     </button>
     <div className="flex items-center justify-center gap-0.5 max-w-full text-xs">{nameBtn()}{badges}</div>
     <WatchChip p={p} compact watching={watching} onWatch={onWatch}/>
@@ -50,7 +53,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
     <button type="button" onClick={open} title={label} aria-label={label}
       className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 cursor-pointer transition hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-cyan-300 bg-black/30 flex items-center justify-center">
       <video ref={r} autoPlay playsInline muted={self||!!p?.muted} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
-      {!hasVid&&<Avatar p={p?.profiles} size={52} speaking={speaking}/>}
+      {!hasVid&&(isBot?botFace(52):<Avatar p={p?.profiles} size={52} speaking={speaking}/>)}
     </button>
     <div className="flex-1 min-w-0">
       <div className="flex items-center gap-1 text-sm">{nameBtn('font-semibold')}{badges}
@@ -67,7 +70,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
       className={`absolute inset-0 w-full h-full object-cover cursor-pointer ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<button type="button" onClick={open} title={label} aria-label={label}
       className="rounded-full cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300">
-      <Avatar p={p?.profiles} size={avatarSize} speaking={speaking}/></button>}
+      {isBot?botFace(avatarSize):<Avatar p={p?.profiles} size={avatarSize} speaking={speaking}/>}</button>}
     <WatchChip p={p} watching={watching} onWatch={onWatch}/>
     <div className="absolute bottom-1 left-1 right-1 flex flex-col items-start gap-1">
       <div className="max-w-full text-xs bg-black/70 rounded-lg px-2 py-1 flex gap-x-1 items-center">{nameBtn('max-w-[160px]')}{badges}</div>
@@ -81,6 +84,26 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [watchId,setWatchId]=useState(null),[ytOpen,setYtOpen]=useState(false)
   const [layout,setLayout]=useState(savedLayout),[layoutOpen,setLayoutOpen]=useState(false)
   const [lastSpeaker,setLastSpeaker]=useState(null)
+  // Sala oficial 24h: bot parceiro Global 🤖 + missão de chegada.
+  const official=!!room.is_official
+  const [botMsgs,setBotMsgs]=useState([]),[missionN,setMissionN]=useState(0)
+  const [botVoice,setBotVoiceState]=useState(botVoiceOn())
+  const botStepRef=useRef(-1),missionSetRef=useRef(new Set()),botTimersRef=useRef([])
+  const botSay=(content,{speak=true}={})=>{
+    setBotMsgs(list=>[...list,{id:'bot-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
+      bot:true,content,created_at:new Date().toISOString()}])
+    if(speak)speakBot(content)}
+  const startBot=()=>{if(!official||botStepRef.current>=0)return
+    botStepRef.current=0
+    const script=botScript(me)
+    botTimersRef.current.push(setTimeout(()=>botSay(script.greeting),1200))
+    // Um empurrãozinho gentil se a pessoa travar (só 1x, sem spam).
+    botTimersRef.current.push(setTimeout(()=>{
+      if(botStepRef.current===0&&script.nudge)botSay(script.nudge)},90000))}
+  const botAdvance=()=>{if(!official||botStepRef.current<0||botStepRef.current>2)return
+    const script=botScript(me);botStepRef.current+=1
+    const next=botStepRef.current<=2?script.questions[botStepRef.current-1]:script.done
+    botTimersRef.current.push(setTimeout(()=>botSay(next),700))}
   const pickLayout=id=>{setLayout(id);setLayoutOpen(false)
     try{localStorage.setItem('pg-room-layout',id)}catch{}}
   // Destaque: quem está falando agora (de preferência outra pessoa);
@@ -128,7 +151,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const {data}=await supabase.from('room_bans')
       .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
       .order('created_at',{ascending:false});setBans(data||[])}
-  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').eq('room_id',room.id).order('joined_at')
+  const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until,is_admin)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));peopleRef.current=list;setPeople(list)
     // Sino quando outra pessoa entra e som de desligar quando outra
     // pessoa sai (não eu, não na lista inicial): compara com quem já
@@ -139,6 +162,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       const sairam=[...knownRef.current].filter(id=>id!==me.id&&!ids.has(id))
       knownRef.current=ids
       if(joined.current&&!leftRef.current){
+        if(official&&novos.some(p=>p.profiles?.is_admin))
+          botSay(botScript(me).ownerArrived,{speak:false})
         if(novos.length)somAlguemEntrou()
         else if(sairam.length)somSairSala()}}
     if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
@@ -191,7 +216,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         // Corte do chat = joined_at desta sessão (trigger no banco
         // renova quando o peer muda, ou seja, a cada nova entrada).
         setJoinCutoff(joinData?.joined_at||new Date().toISOString())
-        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);completeMission('join_room');return true}
+        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);completeMission('join_room');startBot();return true}
       if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
       let local
       try{local=await navigator.mediaDevices.getUserMedia(
@@ -271,7 +296,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     window.addEventListener('online',onOnline)
     window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
     window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
-    return()=>{dead=true;clearInterval(hb)
+    return()=>{dead=true;clearInterval(hb);stopBotVoice();botTimersRef.current.forEach(clearTimeout)
       window.removeEventListener('online',onOnline)
       window.removeEventListener('pagehide',bye);window.removeEventListener('beforeunload',bye)
       window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
@@ -279,7 +304,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
       c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
-  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs,botMsgs])
   useEffect(()=>{if(canMod)loadBans()},[mine?.role])
   useEffect(()=>{if(iAmMuted===mutedRef.current)return;mutedRef.current=iAmMuted
     if(iAmMuted){R.current.local?.getTracks().forEach(t=>t.enabled=false);R.current.shareTrack?.stop()
@@ -297,8 +322,14 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       put(t);addStream(myPeer,s)
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
   const send=async()=>{if(iAmMuted)return;const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
-    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})}
-  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala()
+    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})
+    if(official&&!me.is_admin&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)){
+      missionSetRef.current.add(t.toLowerCase())
+      const n=Math.min(3,missionSetRef.current.size);setMissionN(n)
+      if(n>=3)completeMission('arrival_talk') // marca; resgate manual na carteira
+      botAdvance()}}
+  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala();stopBotVoice()
+    if(official)coinToast(`${encontroText()} aqui na sala oficial. Não esquece de resgatar suas missões na carteira 🪙 — até amanhã! 🔥`)
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
     onLeave()}
@@ -357,7 +388,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   // todos os layouts, só muda onde o Tile encaixa. Grandes p/ tocar
   // no celular (~42x46px, ícone + nome embaixo); na faixa do
   // destaque (strip) vão só com ícone, mas ainda com 36px de alvo.
-  const personTag=(p,variant)=>{if(p.user_id===me.id||iAmMuted)return null
+  const personTag=(p,variant)=>{if(p.user_id===me.id||iAmMuted||p.role==='bot')return null
     const dense=variant==='strip'
     const act=(label,title,onClick,cls,icon)=><button key={label} type="button"
       title={title} aria-label={title} onClick={onClick}
@@ -403,12 +434,13 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     variant={variant} avatarSize={avatarSize} tag={personTag(p,variant)}/>
   // Quadradinhos: colunas/linhas pela quantidade p/ caber todo mundo
   // na tela sem rolar (2→2 col, 4→2, 6→3, 9→3, 12→4, 16→4, 20→5…).
-  const n=people.length
+  const displayPeople=official?[BOT_PERSON,...people]:people
+  const n=displayPeople.length
   const cols=n<=1?1:n<=4?2:n<=9?3:n<=16?4:n<=25?5:6
   const rows=Math.max(1,Math.ceil(n/cols))
   const gridAvatar=n<=4?80:n<=9?60:n<=16?48:38
-  const featured=people.find(p=>p.user_id===lastSpeaker)
-    ||people.find(p=>p.role==='owner')||people[0]
+  const featured=displayPeople.find(p=>p.user_id===lastSpeaker)
+    ||displayPeople.find(p=>p.role==='owner')||displayPeople[0]
   const LayoutIcon=LAYOUTS.find(l=>l.id===layout)?.Icon||LayoutGrid
 
   return <div className={`h-full min-h-0 flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
@@ -421,23 +453,32 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {conn&&<span className="text-xs text-amber-300 ml-2 animate-pulse">🔄 Reconectando áudio…</span>}
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
+      {official&&!me.is_admin&&<div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
+        <span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 20 🪙</span>
+        <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
+        {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
+        <span className="text-xs text-cyan-200">{encontroText()}</span>
+        <button onClick={()=>{const v=!botVoice;setBotVoiceState(v);setBotVoice(v)}}
+          title={botVoice?'Silenciar a voz do Global 🤖':'Ouvir a voz do Global 🤖'}
+          className="ml-auto rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-xs font-bold">
+          {botVoice?'🔊 Voz do Global':'🔇 Voz do Global'}</button></div>}
       {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
       {iAmMuted&&<p className="text-sm font-semibold text-red-300 bg-red-500/15 border border-red-400/40 rounded-xl px-3 py-2 mb-2">🔇 Você foi silenciado pelo moderador — está só assistindo (sem voz, câmera, chat ou ações) até ser desmutado.</p>}
       {mediaType==='text'&&<p className="text-sm text-gray-400 mb-2">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>}
       {layout==='grid'&&<div className="flex-1 min-h-0 grid gap-2 sm:gap-3"
         style={{gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gridTemplateRows:`repeat(${rows},minmax(0,1fr))`}}>
-        {people.map(p=>tileFor(p,'grid',gridAvatar))}
+        {displayPeople.map(p=>tileFor(p,'grid',gridAvatar))}
       </div>}
       {layout==='list'&&<div className="flex-1 min-h-0 overflow-auto space-y-2 pr-0.5">
-        {people.map(p=>tileFor(p,'list'))}
+        {displayPeople.map(p=>tileFor(p,'list'))}
       </div>}
       {layout==='bubbles'&&<div className="flex-1 min-h-0 overflow-auto flex flex-wrap justify-center content-start gap-x-3 gap-y-4 p-1">
-        {people.map(p=>tileFor(p,'bubbles'))}
+        {displayPeople.map(p=>tileFor(p,'bubbles'))}
       </div>}
       {layout==='spotlight'&&featured&&<div className="flex-1 min-h-0 flex flex-col gap-2">
         <div className="flex-1 min-h-0">{tileFor(featured,'spot',110)}</div>
         {n>1&&<div className="shrink-0 flex gap-2 overflow-x-auto pb-1">
-          {people.filter(p=>p.user_id!==featured.user_id).map(p=>
+          {displayPeople.filter(p=>p.user_id!==featured.user_id).map(p=>
             <div key={p.user_id} className="w-44 sm:w-52 h-28 sm:h-32 shrink-0">{tileFor(p,'strip',44)}</div>)}
         </div>}
       </div>}
@@ -476,7 +517,11 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
             <span className="text-gray-400">{b.type==='ban'?'banido 🚫':kickAtivo?`volta em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min`:'kick vencido'}</span>
             {isOwner&&<button onClick={()=>unban(b)} title="Desbanir / liberar" className="text-emerald-300 flex items-center gap-0.5"><Undo2 size={13}/>Liberar</button>}
           </div>})}</div>}
-      <div className="flex-1 overflow-auto space-y-2 text-sm">{msgs.map(m=>m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
+      <div className="flex-1 overflow-auto space-y-2 text-sm">{[...msgs,...botMsgs].sort((a,b)=>a.created_at<b.created_at?-1:1).map(m=>m.bot
+        ?<div key={m.id} className="rounded-xl px-3 py-2 border border-cyan-400/50 bg-cyan-500/10"><b className="text-cyan-300">Global 🤖</b>
+          <button onClick={()=>speakBot(m.content,{force:true})} title="Ouvir de novo 🔊" className="ml-2 text-xs">🔊</button>
+          <div>{m.content}</div></div>
+        :m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
         :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
       {emo&&<div className="flex flex-wrap gap-1 p-2 glass rounded-xl mb-2">{EMOJIS.map(e=><button key={e} className="text-xl" onClick={()=>setTxt(t=>t+e)}>{e}</button>)}</div>}
       <div className="flex gap-2 pt-2"><button onClick={()=>!iAmMuted&&setEmo(!emo)} disabled={iAmMuted} className={iAmMuted?'opacity-40 cursor-not-allowed':''}><Smile/></button>
