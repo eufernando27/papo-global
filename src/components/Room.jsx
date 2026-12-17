@@ -113,6 +113,11 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const pick=ids.find(id=>id!==me.id)||ids[0]
     if(pick&&pick!==lastSpeaker)setLastSpeaker(pick)},[speaking,people])
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState(''),[conn,setConn]=useState(null)
+  // Mic/câmera são GRÁTIS p/ todo mundo (sem trava VIP/Ultra): se o
+  // navegador negar/falhar, a pessoa entra só ouvindo e vê banner
+  // claro com o motivo + botão p/ tentar de novo (gesto do usuário).
+  const [mediaIssue,setMediaIssue]=useState(null),[mediaBusy,setMediaBusy]=useState(false)
+  const [hasMic,setHasMic]=useState(false),[hasCam,setHasCam]=useState(false)
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([]),knownRef=useRef(null)
   // Chat sem histórico: quem entra NÃO vê o que foi dito antes de
@@ -139,7 +144,10 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const buf=new Uint8Array(an.frequencyBinCount)
     const iv=setInterval(()=>{an.getByteFrequencyData(buf);const v=buf.reduce((a,b)=>a+b,0)/buf.length>18;setSpeaking(s=>s[id]===v?s:{...s,[id]:v})},200)
     R.current.stops.push(()=>{clearInterval(iv);ac.close()})}
-  const addStream=(id,s)=>{setStreams(o=>{if(o[id]===s)return o;return {...o,[id]:s}});if(!R.current.det?.[id]){(R.current.det??={})[id]=1;detect(id,s)}}
+  const addStream=(id,s)=>{setStreams(o=>{if(o[id]===s)return o;return {...o,[id]:s}})
+    // Só marca detector se houver áudio: quem entra sem mic e libera
+    // depois precisa do detector de fala na nova trilha.
+    if(s?.getAudioTracks().length&&!R.current.det?.[id]){(R.current.det??={})[id]=1;detect(id,s)}}
 
   const forcedLeave=async b=>{if(forcedRef.current||leftRef.current)return;forcedRef.current=true;leftRef.current=true
     if(!b){const {data}=await supabase.from('room_bans').select('*')
@@ -187,6 +195,100 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     if(all.some(p=>p.user_id===me.id))joined.current=true
     else if(joined.current&&!leftRef.current&&!forcedRef.current)ensurePresent()}
 
+
+  // --- Mic/câmera: aquisição em camadas, sem trava de plano ---
+  // Tenta áudio+vídeo; se falhar, só áudio (entra falando, sem
+  // câmera); se falhar também, entra só ouvindo com banner e retry.
+  // Um aparelho negado não derruba o outro.
+  const platformSteps=()=>{const ua=navigator.userAgent||''
+    const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+    if(ios)return 'No iPhone/iPad (Safari): toque no “aA” na barra de endereço → Ajustes do site → Microfone e Câmera → Permitir. Depois toque em “Tentar de novo”. Se negou nos Ajustes do iPhone: Ajustes → Safari → Microfone/Câmera → Permitir.'
+    if(/Android/.test(ua))return 'No Android (Chrome): toque no cadeado/ícone ao lado do endereço → Permissões → Microfone e Câmera → Permitir. Depois toque em “Tentar de novo”.'
+    return 'No navegador: clique no cadeado ao lado do endereço → Permissões do site → Microfone e Câmera → Permitir. Depois toque em “Tentar de novo”.'}
+  const mediaIssueFor=(e,{audio=true,video=true}={})=>{
+    const name=e?.name||''
+    const what=audio&&video?'microfone/câmera':video?'câmera':'microfone'
+    if(!navigator.mediaDevices?.getUserMedia||name==='NotSupportedError')
+      return {action:'media',kind:'unsupported',
+        title:`Este navegador não liberou ${what}`,
+        detail:'Abra o Papo Global no Safari (iPhone) ou Chrome (Android/computador), direto pelo endereço do site — navegador dentro de outro app pode bloquear mic/câmera.'}
+    if(name==='NotAllowedError'||name==='SecurityError')
+      return {action:'media',kind:'denied',
+        title:`Permissão de ${what} negada`,
+        detail:platformSteps()}
+    if(name==='NotFoundError'||name==='OverconstrainedError'||name==='DevicesNotFoundError')
+      return {action:'media',kind:'notfound',
+        title:`Nenhum ${what} encontrado neste aparelho`,
+        detail:'Confira se o aparelho tem microfone/câmera e se nenhum acessório desconectado está selecionado. Você pode ficar na sala só ouvindo e escrevendo no chat.'}
+    if(name==='NotReadableError'||name==='AbortError'||name==='TrackStartError')
+      return {action:'media',kind:'inuse',
+        title:`${what==='câmera'?'A câmera':'O microfone'} está ocupado por outro app`,
+        detail:'Feche chamadas/apps que estejam usando o microfone ou a câmera (WhatsApp, Zoom, câmera do celular) e toque em “Tentar de novo”.'}
+    return {action:'media',kind:'error',
+      title:`Não consegui acessar ${what}`,
+      detail:'Toque em “Tentar de novo”. Se continuar, feche e abra a sala, ou entre pelo Safari/Chrome atualizado.'}}
+  // want: 'full' (conforme tipo da sala) | 'audio' | 'video'
+  const acquireMedia=async(want='full')=>{const type=mediaTypeRef.current
+    const wantAudio=want==='audio'||(want==='full'&&type!=='text')
+    const wantVideo=want==='video'||(want==='full'&&(type==='all'||type==='video'))
+    if(!navigator.mediaDevices?.getUserMedia)
+      return {stream:new MediaStream(),issue:mediaIssueFor(null,{audio:wantAudio,video:wantVideo})}
+    if(wantAudio&&wantVideo){
+      try{return {stream:await navigator.mediaDevices.getUserMedia({audio:true,video:true}),issue:null}}
+      catch(e1){ // câmera negada/ocupada não pode matar a voz
+        try{const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+          const issue=mediaIssueFor(e1,{audio:false,video:true})
+          issue.title='Você entrou só com voz — câmera não liberada'
+          return {stream,issue}}
+        catch(e2){return {stream:new MediaStream(),
+          issue:mediaIssueFor(e2,{audio:true,video:false})}}}}
+    if(wantAudio){try{return {stream:await navigator.mediaDevices.getUserMedia({audio:true}),issue:null}}
+      catch(e){return {stream:new MediaStream(),issue:mediaIssueFor(e,{audio:true,video:false})}}}
+    if(wantVideo){try{return {stream:await navigator.mediaDevices.getUserMedia({video:true}),issue:null}}
+      catch(e){return {stream:new MediaStream(),issue:mediaIssueFor(e,{audio:false,video:true})}}}
+    return {stream:new MediaStream(),issue:null}}
+  // Instala stream novo (entrada ou retry) sem sair da sala: mantém
+  // trilha antiga do tipo que não veio, troca nas chamadas abertas
+  // e religa p/ quem ainda não tinha essa trilha (renegociação).
+  const installLocal=(fresh,{turnOn=true}={})=>{const c=R.current,old=c.local
+    const pick=kind=>fresh.getTracks().find(t=>t.kind===kind&&t.readyState==='live')
+      ||old?.getTracks().find(t=>t.kind===kind&&t.readyState==='live')
+    const tracks=['audio','video'].map(pick).filter(Boolean)
+    const stream=new MediaStream(tracks)
+    const audio=stream.getAudioTracks()[0],video=stream.getVideoTracks()[0]
+    if(turnOn){if(audio){audio.enabled=!mutedRef.current;setMic(!mutedRef.current)}
+      if(video){video.enabled=!mutedRef.current;setCam(!mutedRef.current)
+        chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:!mutedRef.current}})}}
+    setHasMic(!!audio);setHasCam(!!video)
+    if(!audio)setMic(false);if(!video)setCam(false)
+    c.local=stream;addStream(myPeer,stream)
+    let needRecall=false
+    Object.values(c.calls).forEach(call=>{const pc=call.peerConnection;if(!pc)return
+      tracks.forEach(t=>{const sender=pc.getSenders().find(x=>x.track?.kind===t.kind)
+        if(sender){if(sender.track!==t)sender.replaceTrack(t).catch(()=>{})}
+        else{try{pc.addTrack(t,stream);needRecall=true}catch{}}})})
+    // Trilha nova em chamada que nasceu sem ela: religa (PeerJS
+    // renegocia) — a outra pessoa passa a ouvir/ver sem reentrar.
+    if(needRecall)setTimeout(()=>c.recallAll?.(),350)
+    return stream}
+  const retryMedia=async(want='full')=>{if(mediaBusy||mutedRef.current)return
+    setMediaBusy(true)
+    try{const {stream,issue}=await acquireMedia(want)
+      if(stream.getTracks().length)installLocal(stream)
+      // Retry parcial (ex.: só mic pelo botão) mantém aviso do que falta.
+      const type=mediaTypeRef.current,local=R.current.local
+      if(!issue&&(type==='all'||type==='video')&&!local?.getVideoTracks().length)
+        setMediaIssue({action:'media',kind:'partial',
+          title:'Você entrou só com voz — câmera não liberada',
+          detail:platformSteps()})
+      else if(!issue&&type!=='text'&&!local?.getAudioTracks().length)
+        setMediaIssue({action:'media',kind:'partial',
+          title:'Câmera ligada, mas sem microfone',
+          detail:platformSteps()})
+      else setMediaIssue(issue)
+      if(!issue)setErr('')}
+    finally{setMediaBusy(false)}}
+
   // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);
   // ligar o que não foi capturado ao entrar pede reentrar na sala.
   const applyMedia=(type,announce=true)=>{const c=R.current,local=c.local
@@ -198,7 +300,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:true}})}
     if(announce&&((type==='video'||type==='all')&&!local?.getVideoTracks().length
         ||(type!=='text'&&!local?.getAudioTracks().length)))
-      setErr('O dono mudou o tipo da sala: saia e entre de novo para ativar câmera/microfone.')}
+      setMediaIssue({action:'media',kind:'roomtype',
+        title:'O dono mudou o tipo da sala',
+        detail:'Toque em “Tentar de novo” para ativar o microfone/câmera sem sair da sala.'})}
   const changeMedia=async type=>{if(type===mediaType)return
     const {error}=await supabase.from('rooms').update({media_type:type}).eq('id',room.id)
     if(error)return alert(error.message)
@@ -236,16 +340,11 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         // renova quando o peer muda, ou seja, a cada nova entrada).
         setJoinCutoff(joinData?.joined_at||new Date().toISOString())
         somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);completeMission('join_room');startBot();return true}
-      if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
-      let local
-      try{local=await navigator.mediaDevices.getUserMedia(
-        type==='audio'?{audio:true}:{audio:true,video:true})}
-      catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)
-        if(type==='video')setErr('Sala só de vídeo: permita a câmera no navegador.')}
-        catch{local=new MediaStream();setErr('Sem acesso ao microfone/câmera. Permita no navegador.')}}
-      if(type==='audio')setCam(false)
+      if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);setHasMic(false);setHasCam(false);await joinRow();return}
+      const {stream:local,issue}=await acquireMedia('full')
       if(dead){local.getTracks().forEach(t=>t.stop());return}
-      c.local=local;addStream(myPeer,local)
+      setMediaIssue(issue)
+      installLocal(local)
       // Peer resiliente: erro "network" (socket cai no iPhone) não mata
       // mais o áudio — reconecta/recria com o mesmo id e religa p/ todos.
       // O stream local (mic/câmera) nunca é parado na recuperação.
@@ -331,11 +430,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         const fresh=await navigator.mediaDevices.getUserMedia(
           hadVideo?{audio:true,video:true}:{audio:true})
         fresh.getTracks().forEach(t=>{const old=local.getTracks().find(x=>x.kind===t.kind)
-          t.enabled=old?old.enabled:true
-          Object.values(c.calls).forEach(call=>call.peerConnection?.getSenders()
-            .find(x=>x.track?.kind===t.kind)?.replaceTrack(t).catch(()=>{}))})
-        c.local=fresh;addStream(myPeer,fresh)}catch{
-        setErr('Microfone/câmera não voltaram do segundo plano — toque no microfone ou saia e entre de novo.')}}
+          t.enabled=old?old.enabled:true})
+        installLocal(fresh,{turnOn:false})}catch(e){
+        setMediaIssue(mediaIssueFor(e,{audio:true,video:mediaTypeRef.current!=='audio'}))}}
     const onReturn=()=>{if(leftRef.current)return;beat();loadPeople()
       ;(c.acs||[]).forEach(ac=>ac.resume?.().catch(()=>{}))
       document.querySelectorAll('video').forEach(v=>v.play?.().catch(()=>{}))
@@ -363,15 +460,32 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:false}})}
     else if(joined.current)setErr('🔊 Você foi desmutado pelo moderador — toque no microfone para voltar a falar.')},[iAmMuted])
 
+  // Sem trilha (permissão negada na entrada), o botão não é morto:
+  // ele pede o aparelho de novo, no gesto da pessoa.
   const toggleMic=()=>{if(mediaType==='text'||iAmMuted)return
+    if(!hasMic)return retryMedia('audio')
     const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
-  const toggleCam=()=>{if(iAmMuted||mediaType==='audio'||mediaType==='text'||mediaType==='video')return
+  const toggleCam=()=>{if(iAmMuted||mediaType==='audio'||mediaType==='text')return
+    if(!hasCam)return retryMedia('video')
+    if(mediaType==='video')return // sala só de vídeo: câmera sempre ligada
     const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v);chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:v}})}
   const share=async()=>{if(iAmMuted)return;const c=R.current
+    if(!navigator.mediaDevices?.getDisplayMedia)
+      return setMediaIssue({action:'share',kind:'unsupported',
+        title:'Compartilhar tela não funciona neste navegador',
+        detail:'No iPhone/iPad o Safari não compartilha tela. Use um computador (Chrome/Edge) para mostrar a tela; no celular você continua falando e vendo normalmente.'})
     try{const s=await navigator.mediaDevices.getDisplayMedia({video:true});const t=s.getVideoTracks()[0];c.shareTrack=t
-      const put=tr=>Object.values(c.calls).forEach(call=>call.peerConnection.getSenders().find(x=>x.track?.kind==='video')?.replaceTrack(tr))
+      let needRecall=false
+      const put=tr=>Object.values(c.calls).forEach(call=>{const pc=call.peerConnection;if(!pc)return
+        const sender=pc.getSenders().find(x=>x.track?.kind==='video')
+        if(sender)sender.replaceTrack(tr).catch(()=>{})
+        else if(tr){try{pc.addTrack(tr,c.local);needRecall=true}catch{}}})
       put(t);addStream(myPeer,s)
-      t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}catch{}}
+      if(needRecall)setTimeout(()=>c.recallAll?.(),350)
+      t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}
+    catch(e){setMediaIssue({action:'share',kind:'denied',
+        title:'Tela não compartilhada',
+        detail:'Você cancelou ou o navegador negou. Toque em “Tentar de novo” e escolha a tela/janela para compartilhar.'})}}
   const send=async()=>{if(iAmMuted)return;const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
     await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})
     if(official&&!me.is_admin&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)){
@@ -513,6 +627,22 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           title={botVoice?'Silenciar a voz do Global 🤖':'Ouvir a voz do Global 🤖'}
           className="ml-auto rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-xs font-bold">
           {botVoice?'🔊 Voz do Global':'🔇 Voz do Global'}</button></div>}
+      {mediaIssue&&mediaType!=='text'&&!iAmMuted&&<div role="alert" className="mb-2 rounded-xl bg-amber-500/15 border border-amber-400/50 px-3 py-2.5 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <b className="text-amber-200">🎙️ {mediaIssue.title}</b>
+          <button onClick={()=>mediaIssue.action==='share'?share():retryMedia('full')}
+            disabled={mediaBusy}
+            className="ml-auto rounded-lg bg-amber-400 text-black font-bold px-3 py-1.5 text-sm disabled:opacity-50">
+            {mediaBusy?'Pedindo permissão…':'Tentar de novo'}</button>
+          <button onClick={()=>setMediaIssue(null)} title="Fechar aviso (ficar só ouvindo)"
+            className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1.5 text-sm">✕</button>
+        </div>
+        <p className="text-amber-100/90 mt-1">{mediaIssue.detail}</p>
+        <p className="text-xs text-gray-300 mt-1">{hasMic
+          ?'Você já está falando na sala. '
+          :'Enquanto isso você está na sala só ouvindo — pode escrever no chat. '}
+          Microfone e câmera são grátis para todos, não é recurso VIP/Ultra.</p>
+      </div>}
       {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
       {iAmMuted&&<p className="text-sm font-semibold text-red-300 bg-red-500/15 border border-red-400/40 rounded-xl px-3 py-2 mb-2">🔇 Você foi silenciado pelo moderador — está só assistindo (sem voz, câmera, chat ou ações) até ser desmutado.</p>}
       {mediaType==='text'&&<p className="text-sm text-gray-400 mb-2">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>}
@@ -546,10 +676,10 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         </div>}
         <button onClick={()=>setLayoutOpen(o=>!o)} title="Forma de ver as pessoas na sala"
           className={`${btn(true)} ${layoutOpen?'ring-2 ring-cyan-300':''}`}><LayoutIcon/></button>
-        {mediaType!=='text'&&<button onClick={toggleMic} disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':mic?'Mutar microfone':'Ativar microfone'} className={`${btn(mic&&!iAmMuted)} ${iAmMuted?'opacity-50 cursor-not-allowed':''}`}>{mic&&!iAmMuted?<Mic/>:<MicOff/>}</button>}
+        {mediaType!=='text'&&<button onClick={toggleMic} disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':!hasMic?'Permitir microfone (tentar de novo)':mic?'Mutar microfone':'Ativar microfone'} className={`${btn(mic&&!iAmMuted)} ${iAmMuted?'opacity-50 cursor-not-allowed':''}`}>{mic&&!iAmMuted?<Mic/>:<MicOff/>}</button>}
         {(mediaType==='all'||mediaType==='video')&&<button onClick={toggleCam}
-          disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':mediaType==='video'?'Sala só de vídeo: câmera sempre ligada':cam?'Desligar câmera':'Ligar câmera'}
-          className={`${btn(cam&&!iAmMuted)} ${mediaType==='video'||iAmMuted?'opacity-50 cursor-not-allowed':''}`}>{cam&&!iAmMuted?<Video/>:<VideoOff/>}</button>}
+          disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':!hasCam?'Permitir câmera (tentar de novo)':mediaType==='video'?'Sala só de vídeo: câmera sempre ligada':cam?'Desligar câmera':'Ligar câmera'}
+          className={`${btn(cam&&!iAmMuted)} ${iAmMuted||(mediaType==='video'&&hasCam)?'opacity-50 cursor-not-allowed':''}`}>{cam&&!iAmMuted?<Video/>:<VideoOff/>}</button>}
         {(mediaType==='all'||mediaType==='video')&&<button onClick={share} disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':'Compartilhar tela'} className={`${btn(!iAmMuted)} ${iAmMuted?'opacity-50 cursor-not-allowed':''}`}><MonitorUp/></button>}
         <button onClick={()=>!iAmMuted&&setGiftTo('choose')} disabled={iAmMuted} title={iAmMuted?'Silenciado pelo moderador':'Enviar presente 🎁 (só VIP/Ultra recebe)'}
           className={`rounded-full p-3 bg-fuchsia-600/80 hover:bg-fuchsia-600 text-xl leading-none ${iAmMuted?'opacity-50 cursor-not-allowed':''}`}>🎁</button>
