@@ -23,6 +23,7 @@ export default function App(){
   const [guest,setGuest]=useState(false),[authMode,setAuthMode]=useState('in'),[promptAuth,setPromptAuth]=useState(false)
   const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
   const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null),[toastWallet,setToastWallet]=useState(false)
+  const [arrivalsNew,setArrivalsNew]=useState(0) // chegadas na sala oficial (admin)
   const [shopFocus,setShopFocus]=useState(null)
   const [lobbyOpen,setLobbyOpen]=useState(false)
   const diamondsRef=useRef(null)
@@ -125,6 +126,18 @@ export default function App(){
     className={`coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)] max-w-[92vw] text-center ${toastWallet?'cursor-pointer animate-pulse':''}`}>{toast}{toastWallet&&<span className="block text-xs text-amber-300">Toque para resgatar 👆</span>}</div>
   const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}
     onOpenShop={()=>{setModal(null);loadWallet();loadMe();goShop()}}/>
+  // Alerta do dono: badge no botão Admin quando alguém chega na
+  // sala oficial (arrival_events, só admin lê). Telegram fica p/
+  // quando o Fernando mandar /start no bot e o segredo for posto.
+  useEffect(()=>{if(!me?.is_admin)return
+    const load=async()=>{const {count}=await supabase.from('arrival_events')
+      .select('id',{count:'exact',head:true}).is('seen_at',null)
+      setArrivalsNew(count||0)}
+    load()
+    const ch=supabase.channel('arrivals-admin')
+      .on('postgres_changes',{event:'*',schema:'public',table:'arrival_events'},load)
+      .subscribe()
+    return()=>supabase.removeChannel(ch)},[me?.is_admin])
   const unreadTotal=Object.values(unread).reduce((a,b)=>a+b,0)
   const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
   const badge=unreadTotal>0&&<span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center animate-pulse">{unreadTotal>99?'99+':unreadTotal}</span>
@@ -151,7 +164,7 @@ export default function App(){
         :tab(false)}>🛍️ Loja</button>
       <button onClick={isGuest?requireAuth:()=>setModal('create')} title="Criar Novo Grupo" className="neon text-white rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Plus size={16}/><span className="hidden md:inline">Criar Novo Grupo</span></button>
       <button onClick={openCafe} title="Café VIP / Ultra" className="gold rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><CoffeeIcon size={16}/><span className="hidden lg:inline">Café VIP / Ultra</span></button>
-      {me?.is_admin&&<button onClick={()=>setModal('admin')} title="Painel admin" className="ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Shield size={16}/><span className="hidden md:inline">Admin · {online.length} online</span><span className="md:hidden">{online.length}</span></button>}
+      {me?.is_admin&&<button onClick={()=>setModal('admin')} title={arrivalsNew?`${arrivalsNew} chegada(s) na sala oficial 🌎`:'Painel admin'} className="relative ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Shield size={16}/><span className="hidden md:inline">Admin · {online.length} online</span><span className="md:hidden">{online.length}</span>{arrivalsNew>0&&<span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center animate-pulse">{arrivalsNew}</span>}</button>}
       {me&&<button onClick={()=>setModal('wallet')} title="Minha carteira: moedas, diamantes e missões diárias"
         className="relative bg-amber-400/15 border border-amber-400/40 text-amber-200 rounded-xl px-3 py-2 text-sm font-extrabold flex gap-1 items-center">
         🪙 {wallet?.coins??'...'}{wallet&&((wallet.missions_claimable||0)>0
