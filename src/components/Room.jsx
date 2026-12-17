@@ -124,7 +124,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     else if(b?.type==='kick'&&b.until&&new Date(b.until)>new Date())
       alert(`⏳ Você foi removido desta sala pelo dono. Poderá voltar em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min.`)
     onLeave()}
-  const loadBans=async()=>{if(!isOwner)return
+  const loadBans=async()=>{if(!isOwner&&mine?.role!=='coowner')return
     const {data}=await supabase.from('room_bans')
       .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
       .order('created_at',{ascending:false});setBans(data||[])}
@@ -280,6 +280,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
+  useEffect(()=>{if(canMod)loadBans()},[mine?.role])
   useEffect(()=>{if(iAmMuted===mutedRef.current)return;mutedRef.current=iAmMuted
     if(iAmMuted){R.current.local?.getTracks().forEach(t=>t.enabled=false);R.current.shareTrack?.stop()
       setMic(false);setCam(false);setEmo(false);setGiftTo(null);setYtOpen(false)
@@ -330,7 +331,19 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     if(error)return alert(error.message)
     setYtOpen(false);loadPeople();say(`📺 ${me.display_name} parou o vídeo do YouTube`)}
   const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
-  const promote=p=>supabase.from('room_participants').update({role:'coowner'}).eq('room_id',room.id).eq('user_id',p.user_id)
+  // Promover 👑 / rebaixar: RPC no banco (só o dono, cargo persiste
+  // sair/voltar). Erro aparece na tela — nada de clique mudo.
+  const toggleRole=async p=>{const name=p.profiles?.display_name||'esta pessoa'
+    const novo=p.role==='coowner'?'member':'coowner'
+    if(!confirm(novo==='coowner'
+      ?`Promover ${name} a co-dono 👑? Ele(a) poderá mutar e remover participantes.`
+      :`Rebaixar ${name} de co-dono para membro?`))return
+    const {data,error}=await supabase.rpc('set_room_role',
+      {p_room:room.id,p_user:p.user_id,p_role:novo})
+    if(error)return alert(error.message)
+    say(novo==='coowner'?`👑 ${name} foi promovido(a) a co-dono da sala`
+      :`${name} não é mais co-dono da sala`)
+    loadPeople()}
   const toggleMute=async p=>{const name=p.profiles?.display_name||'esta pessoa'
     const {error}=p.muted
       ?await supabase.from('room_mutes').delete().eq('room_id',room.id).eq('user_id',p.user_id)
@@ -364,12 +377,15 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         p.muted?'bg-emerald-500/30 border-emerald-300/60 text-emerald-100 hover:bg-emerald-500/45'
           :'bg-slate-500/35 border-white/30 text-white hover:bg-slate-500/55',
         p.muted?<Volume2 size={19}/>:<VolumeX size={19}/>)}
-      {canMod&&mine?.role==='owner'&&p.role==='member'&&
-        act('Promover',`Promover ${p.profiles?.display_name||''} a co-dono`,
-          ()=>promote(p),
-          'bg-cyan-500/25 border-cyan-300/50 text-cyan-100 hover:bg-cyan-500/40',
+      {isOwner&&p.role!=='owner'&&
+        act(p.role==='coowner'?'Rebaixar':'Promover',
+          p.role==='coowner'?`Rebaixar ${p.profiles?.display_name||''} de co-dono para membro`
+            :`Promover ${p.profiles?.display_name||''} a co-dono 👑 (pode mutar e remover)`,
+          ()=>toggleRole(p),
+          p.role==='coowner'?'bg-slate-500/35 border-white/30 text-white hover:bg-slate-500/55'
+            :'bg-cyan-500/25 border-cyan-300/50 text-cyan-100 hover:bg-cyan-500/40',
           <Crown size={19}/>)}
-      {isOwner&&p.role!=='owner'&&act('Remover',
+      {canMod&&p.role==='member'&&act('Remover',
         `Remover ${p.profiles?.display_name||''} da sala por 10 minutos`,
         ()=>moderate(p,'kick'),
         'bg-amber-500/25 border-amber-300/60 text-amber-100 hover:bg-amber-500/40',
@@ -451,14 +467,14 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
     <div className="lg:w-96 h-64 lg:h-auto glass flex flex-col p-3 min-h-0">
-      {isOwner&&bans.length>0&&<div className="mb-2 rounded-xl bg-red-500/10 border border-red-400/30 p-2 space-y-1.5">
+      {canMod&&bans.length>0&&<div className="mb-2 rounded-xl bg-red-500/10 border border-red-400/30 p-2 space-y-1.5">
         <b className="text-xs text-red-300 flex items-center gap-1"><Ban size={13}/>Removidos / banidos</b>
         {bans.map(b=>{const kickAtivo=b.type==='kick'&&b.until&&new Date(b.until)>new Date()
           return <div key={b.user_id} className="flex items-center gap-2 text-xs">
             <Avatar p={b.profiles} size={22}/>
             <span className="flex-1 truncate">{b.profiles?.display_name}</span>
             <span className="text-gray-400">{b.type==='ban'?'banido 🚫':kickAtivo?`volta em ${Math.max(1,Math.ceil((new Date(b.until)-Date.now())/60000))} min`:'kick vencido'}</span>
-            <button onClick={()=>unban(b)} title="Desbanir / liberar" className="text-emerald-300 flex items-center gap-0.5"><Undo2 size={13}/>Liberar</button>
+            {isOwner&&<button onClick={()=>unban(b)} title="Desbanir / liberar" className="text-emerald-300 flex items-center gap-0.5"><Undo2 size={13}/>Liberar</button>}
           </div>})}</div>}
       <div className="flex-1 overflow-auto space-y-2 text-sm">{msgs.map(m=>m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
         :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
