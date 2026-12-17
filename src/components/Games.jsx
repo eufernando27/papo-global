@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Gamepad2,X,Trophy,RotateCcw,Flag,Users,User,Send} from 'lucide-react'
 import {WORDS,shuffle,pickWords,scrambleWord,norm} from '../lib/words'
 import {earnCoins,completeMission} from '../lib/coins'
+import SoloGame,{SOLO_GAMES} from './SoloGames'
 
 // Jogos de inglês dentro da sala.
 // - Grupo: só o dono inicia/encerra; ele é o anfitrião (valida respostas
@@ -22,9 +23,9 @@ const LETTERS='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
 export default function Games({channelRef,me,isOwner,people,disabled=false}){
   // disabled = mutado pelo moderador (espectador): não abre nem joga.
   const disabledRef=useRef(disabled);disabledRef.current=disabled
-  useEffect(()=>{if(disabled)setOpen(false)},[disabled])
+  useEffect(()=>{if(disabled){setOpen(false);setSoloNew(null)}},[disabled])
   const [open,setOpen]=useState(false),[game,setGame]=useState(null),[now,setNow]=useState(Date.now())
-  const [guess,setGuess]=useState(''),[level,setLevel]=useState(0)
+  const [guess,setGuess]=useState(''),[level,setLevel]=useState(0),[soloNew,setSoloNew]=useState(null)
   const gameRef=useRef(null),secretRef=useRef(null),peopleRef=useRef(people),seenRef=useRef(null),rewardedRef=useRef(new Set())
   peopleRef.current=people
   const isHost=game&&(game.mode==='solo'||isOwner)
@@ -131,13 +132,20 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
       completeMission('play_game')})()
   },[game?.phase,game?.id])
 
+  // Moedas dos jogos individuais novos: mesmo fluxo/tetos dos outros.
+  const finishSoloNew=async({won})=>{
+    const ref=`${soloNew}:${Date.now()}-${Math.random().toString(36).slice(2,7)}`
+    await earnCoins('game_finish',ref)
+    if(won)await earnCoins('game_win',ref)
+    completeMission('play_game')}
+
   // ---------- broadcast do grupo ----------
   // Games monta antes do efeito da sala criar o canal: aguarda ele existir.
   useEffect(()=>{let iv
     const setup=()=>{const ch=channelRef.current;if(!ch)return false
     const onState=({payload})=>{if(isOwner||!payload)return
       if(gameRef.current?.mode==='solo')return // não interrompe jogo solo
-      gameRef.current=payload;setGame(payload)
+      gameRef.current=payload;setGame(payload);setSoloNew(null)
       if(payload.phase==='playing'&&seenRef.current!==payload.id){
         seenRef.current=payload.id;if(!disabledRef.current)setOpen(true)}}
     const onAnswer=({payload})=>{const g=gameRef.current
@@ -173,7 +181,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
           <h2 className="text-lg font-bold">🎮 Jogos de inglês</h2>
           <button onClick={()=>setOpen(false)}><X/></button></div>
 
-        {!game&&<>
+        {!game&&!soloNew&&<>
           <label className="text-sm text-gray-400 flex items-center gap-2">Nível das palavras
             <select value={level} onChange={e=>setLevel(+e.target.value)}
               className="rounded-lg bg-white/5 border border-white/10 px-2 py-1.5 outline-none">
@@ -182,21 +190,40 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
               <option value={2} className="text-black">Até intermediário</option>
               <option value={3} className="text-black">Até avançado</option>
             </select></label>
+
+          <h3 className="font-extrabold text-cyan-300 pt-1">👤 Jogos individuais</h3>
+          <p className="text-xs text-gray-500 -mt-3">Jogue sozinho, no seu ritmo, sem sair da sala.</p>
+          {SOLO_GAMES.map(gm=><div key={gm.id} className="rounded-2xl bg-white/5 border border-cyan-400/20 p-3 space-y-2">
+            <b>{gm.emoji} {gm.label}</b>
+            <p className="text-xs text-gray-400">{gm.desc}</p>
+            <button onClick={()=>setSoloNew(gm.id)}
+              className="w-full neon text-white rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
+              <User size={15}/>Jogar sozinho</button>
+          </div>)}
           {GAMES.map(gm=><div key={gm.id} className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-2">
             <b>{gm.emoji} {gm.label}</b>
             <p className="text-xs text-gray-400">{gm.desc}</p>
-            <div className="flex gap-2">
-              {isOwner&&<button onClick={()=>start(gm.id,'group')}
-                className="flex-1 neon text-white rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
-                <Users size={15}/>Jogar em grupo</button>}
-              <button onClick={()=>start(gm.id,'solo')}
-                className="flex-1 bg-white/10 hover:bg-white/20 rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
-                <User size={15}/>Jogar sozinho</button>
-            </div></div>)}
+            <button onClick={()=>start(gm.id,'solo')}
+              className="w-full bg-white/10 hover:bg-white/20 rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
+              <User size={15}/>Jogar sozinho</button>
+          </div>)}
+
+          <h3 className="font-extrabold text-fuchsia-300 pt-2">👥 Jogos em grupo</h3>
+          <p className="text-xs text-gray-500 -mt-3">Todo mundo na sala joga junto, com placar.</p>
+          {GAMES.map(gm=><div key={gm.id} className="rounded-2xl bg-white/5 border border-fuchsia-400/20 p-3 space-y-2">
+            <b>{gm.emoji} {gm.label}</b>
+            <p className="text-xs text-gray-400">{gm.desc}</p>
+            {isOwner
+              ?<button onClick={()=>start(gm.id,'group')}
+                className="w-full neon text-white rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1">
+                <Users size={15}/>Jogar em grupo</button>
+              :<p className="text-xs text-gray-500 text-center">👑 Só o dono da sala inicia este jogo</p>}
+          </div>)}
           <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +8 moedas; vencer, +15 a mais!</p>
-          {!isOwner&&<p className="text-xs text-gray-500 text-center">
-            👑 Só o dono da sala inicia jogo em grupo. Você pode jogar sozinho quando quiser.</p>}
         </>}
+
+        {!game&&soloNew&&<SoloGame type={soloNew} level={level}
+          onFinish={finishSoloNew} onBack={()=>setSoloNew(null)}/>}
 
         {game&&<>
           <div className="flex justify-between text-sm">
