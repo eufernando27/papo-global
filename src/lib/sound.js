@@ -1,24 +1,62 @@
-// Efeitos sonoros sintetizados via WebAudio (sem arquivos externos).
-// O AudioContext só nasce/retoma após a primeira interação do usuário
-// (política de autoplay dos navegadores). Depois de desbloqueado, ele
-// continua tocando mesmo com a aba em segundo plano na maioria dos
-// navegadores; ao voltar para a aba, tentamos retomar de novo.
+// Efeitos sonoros sintetizados (sem arquivos externos), tocados de
+// um jeito que RESPEITA o modo silencioso do aparelho (pedido do
+// Fernando): WebAudio puro ignora a chavinha de silencioso do
+// iPhone, então aqui cada efeito é renderizado (OfflineAudioContext)
+// e tocado por um elemento <audio>, que obedece ao silencioso —
+// igual a um vídeo/áudio comum. Além disso pedimos a sessão de
+// áudio "ambient" (navigator.audioSession, Safari/iOS recentes),
+// que é justamente a categoria que respeita a chavinha e mistura
+// com outros sons. Aparelho no silencioso = nenhum efeito; som
+// ligado = efeitos normais. O botão de silenciar do próprio site
+// (pg-som-mudo) continua valendo por cima disso.
+// Limites honestos da web: não existe API p/ LER a chavinha de
+// silencioso; no Android quem manda é o volume de mídia/Não
+// Perturbe do sistema (efeito segue o volume de mídia). A voz da
+// sala (PeerJS/<video>) não passa por aqui.
 let ctx=null
 const KEY='pg-som-mudo'
 export const somMudo=()=>{try{return localStorage.getItem(KEY)==='1'}catch{return false}}
 export const setSomMudo=v=>{try{localStorage.setItem(KEY,v?'1':'0')}catch{}}
 
+function sessaoAmbiente(){
+  try{if(navigator.audioSession&&navigator.audioSession.type!=='ambient')
+    navigator.audioSession.type='ambient'}catch{}
+}
 function garantirCtx(){
   try{
+    sessaoAmbiente()
     ctx??=new (window.AudioContext||window.webkitAudioContext)()
     if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume()
     return ctx
   }catch{return null}
 }
 
+// Desbloqueia a reprodução de <audio> na primeira interação (política
+// de autoplay): toca um silêncio curtíssimo num elemento descartável.
+let desbloqueado=false
+function desbloquear(){
+  sessaoAmbiente();garantirCtx()
+  if(desbloqueado)return;desbloqueado=true
+  try{const a=new Audio(silencioWav());a.volume=0
+    a.play().catch(()=>{desbloqueado=false})}catch{desbloqueado=false}
+}
+let _silencio=null
+function silencioWav(){
+  if(_silencio)return _silencio
+  const sr=8000,n=400,buf=new ArrayBuffer(44+n*2),v=new DataView(buf)
+  const txt=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))}
+  txt(0,'RIFF');v.setUint32(4,36+n*2,true);txt(8,'WAVEfmt ')
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true)
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true)
+  v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*2,true)
+  _silencio=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}))
+  return _silencio
+}
+
 export function initSom(){
-  const abrir=()=>garantirCtx()
-  const voltar=()=>{if(document.visibilityState==='visible')garantirCtx()}
+  sessaoAmbiente()
+  const abrir=()=>desbloquear()
+  const voltar=()=>{if(document.visibilityState==='visible')sessaoAmbiente()}
   window.addEventListener('pointerdown',abrir)
   window.addEventListener('keydown',abrir)
   document.addEventListener('visibilitychange',voltar)
@@ -27,14 +65,15 @@ export function initSom(){
     document.removeEventListener('visibilitychange',voltar)}
 }
 
-// Agenda um som; se o contexto estiver suspenso (aba em segundo
-// plano/iOS), pede resume e toca assim que ele voltar — em vez de
-// descartar o som.
-function agendar(tocar){
+// As notas de um efeito são coletadas num lote (tudo que a função do
+// efeito agenda de uma vez) e renderizadas juntas num WAV tocado via
+// <audio>. Sem OfflineAudioContext (navegador antigo), cai p/ o
+// WebAudio direto de antes.
+let lote=null
+function coletar(ev){
   if(somMudo())return
-  const c=garantirCtx();if(!c)return
-  if(c.state==='running')tocar(c)
-  else c.resume().then(()=>{if(c.state==='running')tocar(c)}).catch(()=>{})
+  if(!lote){lote=[];queueMicrotask(tocarLote)}
+  lote.push(ev)
 }
 function envelope(c,t,dur,vol,ataque=0.015){
   const g=c.createGain()
@@ -43,42 +82,68 @@ function envelope(c,t,dur,vol,ataque=0.015){
   g.gain.exponentialRampToValueAtTime(0.0001,t+dur)
   g.connect(c.destination);return g
 }
+function montar(c,evs,base=0){
+  for(const e of evs){try{
+    const t=base+e.quando
+    if(e.tipoEv==='ruido'){
+      const len=Math.ceil(c.sampleRate*e.dur)
+      const buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0)
+      for(let i=0;i<len;i++)d[i]=Math.random()*2-1
+      const src=c.createBufferSource();src.buffer=buf
+      const f=c.createBiquadFilter();f.type='bandpass';f.Q.value=e.q
+      f.frequency.setValueAtTime(e.de,t)
+      f.frequency.exponentialRampToValueAtTime(Math.max(e.para,1),t+e.dur)
+      src.connect(f).connect(envelope(c,t,e.dur,e.vol,Math.min(0.12,e.dur/3)))
+      src.start(t);src.stop(t+e.dur+0.05)
+    }else{
+      const o=c.createOscillator();o.type=e.tipo
+      o.frequency.setValueAtTime(e.de,t)
+      if(e.para)o.frequency.exponentialRampToValueAtTime(Math.max(e.para,1),t+e.dur)
+      o.connect(envelope(c,t,e.dur,e.vol,e.ataque))
+      o.start(t);o.stop(t+e.dur+0.05)
+    }
+  }catch{}}
+}
+function wavUrl(buffer){
+  const n=buffer.length,sr=buffer.sampleRate,ch=buffer.getChannelData(0)
+  const buf=new ArrayBuffer(44+n*2),v=new DataView(buf)
+  const txt=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))}
+  txt(0,'RIFF');v.setUint32(4,36+n*2,true);txt(8,'WAVEfmt ')
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true)
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true)
+  v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*2,true)
+  for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,ch[i]))
+    v.setInt16(44+i*2,x<0?x*0x8000:x*0x7fff,true)}
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}))
+}
+async function tocarLote(){
+  const evs=lote;lote=null
+  if(!evs?.length||somMudo())return
+  sessaoAmbiente()
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext
+  if(!Offline){const c=garantirCtx();if(c)montar(c,evs,c.currentTime);return}
+  try{
+    const dur=Math.max(...evs.map(e=>e.quando+e.dur))+0.1
+    const oc=new Offline(1,Math.ceil(44100*dur),44100)
+    montar(oc,evs,0)
+    const rendered=await oc.startRendering()
+    const url=wavUrl(rendered),a=new Audio(url)
+    a.onended=()=>URL.revokeObjectURL(url)
+    await a.play() // <audio> obedece ao silencioso do aparelho
+  }catch{/* autoplay bloqueado/silencioso: sem som, sem erro na tela */}
+}
 
 // Uma nota com envelope (ataque rápido, cauda curta).
 function nota(freq,quando=0,dur=0.18,vol=0.08,tipo='sine'){
-  agendar(c=>{try{
-    const t=c.currentTime+quando,o=c.createOscillator()
-    o.type=tipo;o.frequency.value=freq
-    o.connect(envelope(c,t,dur,vol));o.start(t);o.stop(t+dur+0.05)
-  }catch{}})
+  coletar({de:freq,quando,dur,vol,tipo})
 }
-
 // Tom que desliza de uma frequência a outra (whoosh, pop, sirene…).
 function deslize(de,para,quando=0,dur=0.4,vol=0.08,tipo='sine'){
-  agendar(c=>{try{
-    const t=c.currentTime+quando,o=c.createOscillator()
-    o.type=tipo
-    o.frequency.setValueAtTime(de,t)
-    o.frequency.exponentialRampToValueAtTime(Math.max(para,1),t+dur)
-    o.connect(envelope(c,t,dur,vol,Math.min(0.08,dur/3)))
-    o.start(t);o.stop(t+dur+0.05)
-  }catch{}})
+  coletar({de,para,quando,dur,vol,tipo,ataque:Math.min(0.08,dur/3)})
 }
-
-// Ruído filtrado (vento do foguete, gole do café): buffer de ruído
-// branco + filtro passa-banda que varre de f0 a f1.
+// Ruído filtrado (vento do foguete, gole do café).
 function ruido(f0,f1,quando=0,dur=0.5,vol=0.06,q=1.2){
-  agendar(c=>{try{
-    const t=c.currentTime+quando,len=Math.ceil(c.sampleRate*dur)
-    const buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0)
-    for(let i=0;i<len;i++)d[i]=Math.random()*2-1
-    const src=c.createBufferSource();src.buffer=buf
-    const f=c.createBiquadFilter();f.type='bandpass';f.Q.value=q
-    f.frequency.setValueAtTime(f0,t)
-    f.frequency.exponentialRampToValueAtTime(Math.max(f1,1),t+dur)
-    src.connect(f).connect(envelope(c,t,dur,vol,Math.min(0.12,dur/3)))
-    src.start(t);src.stop(t+dur+0.05)
-  }catch{}})
+  coletar({tipoEv:'ruido',de:f0,para:f1,quando,dur,vol,q})
 }
 
 // Trava anti-spam por tipo de som.
