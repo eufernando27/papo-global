@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {createPortal} from 'react-dom'
 import {Gamepad2,X,Trophy,RotateCcw,Flag,Users,User,Send} from 'lucide-react'
 import {WORDS,shuffle,pickWords,scrambleWord,norm} from '../lib/words'
 import {earnCoins,completeMission} from '../lib/coins'
@@ -175,11 +176,15 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     <button onClick={()=>!disabled&&setOpen(!open)} disabled={disabled} title={disabled?'Silenciado pelo moderador':'Jogos de inglês'}
       className={`relative rounded-full p-3 ${game?'bg-fuchsia-600 animate-pulse':'bg-white/10 hover:bg-white/20'} ${disabled?'opacity-50 cursor-not-allowed':''}`}>
       <Gamepad2/></button>
-    {open&&<div className="absolute inset-0 z-20 flex items-center justify-center p-3 bg-black/60">
-      <div className="glass bg-[#0B0F19]/95 rounded-3xl p-5 w-full max-w-lg max-h-full overflow-auto space-y-4 border-fuchsia-400/40">
-        <div className="flex justify-between items-center">
-          <h2 className="text-lg font-bold">🎮 Jogos de inglês</h2>
-          <button onClick={()=>setOpen(false)}><X/></button></div>
+    {open&&createPortal(<div className="fixed inset-0 z-[90] flex items-stretch sm:items-center justify-center bg-black/70 backdrop-blur-sm"
+      style={{height:'100dvh',paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)'}}
+      onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
+      <div className="glass bg-[#0B0F19]/95 sm:rounded-3xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[92dvh] overflow-y-auto overscroll-contain border-fuchsia-400/40 shadow-2xl">
+        <div className="sticky top-0 z-10 flex justify-between items-center bg-[#0B0F19]/95 backdrop-blur px-5 py-4 border-b border-white/10">
+          <h2 className="text-xl font-extrabold">🎮 Jogos de inglês</h2>
+          <button onClick={()=>setOpen(false)} aria-label="Fechar jogos"
+            className="rounded-full bg-white/10 hover:bg-white/20 p-2.5 shrink-0"><X size={22}/></button></div>
+        <div className="p-5 space-y-4">
 
         {!game&&!soloNew&&<>
           <label className="text-sm text-gray-400 flex items-center gap-2">Nível das palavras
@@ -310,7 +315,8 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
             :<p className="text-xs text-gray-500 text-center">
                 👑 {game.hostName} está comandando o jogo</p>}
         </>}
+        </div>
       </div>
-    </div>}
+    </div>,document.body)}
   </>
 }
