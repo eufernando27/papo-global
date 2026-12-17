@@ -19,7 +19,10 @@ const ROUND_MS={quiz:15000,scramble:30000,hangman:0}
 const REVEAL_MS=4000,MAX_WRONG=6
 const LETTERS='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
 
-export default function Games({channelRef,me,isOwner,people}){
+export default function Games({channelRef,me,isOwner,people,disabled=false}){
+  // disabled = mutado pelo moderador (espectador): não abre nem joga.
+  const disabledRef=useRef(disabled);disabledRef.current=disabled
+  useEffect(()=>{if(disabled)setOpen(false)},[disabled])
   const [open,setOpen]=useState(false),[game,setGame]=useState(null),[now,setNow]=useState(Date.now())
   const [guess,setGuess]=useState(''),[level,setLevel]=useState(0)
   const gameRef=useRef(null),secretRef=useRef(null),peopleRef=useRef(people),seenRef=useRef(null),rewardedRef=useRef(new Set())
@@ -136,7 +139,7 @@ export default function Games({channelRef,me,isOwner,people}){
       if(gameRef.current?.mode==='solo')return // não interrompe jogo solo
       gameRef.current=payload;setGame(payload)
       if(payload.phase==='playing'&&seenRef.current!==payload.id){
-        seenRef.current=payload.id;setOpen(true)}}
+        seenRef.current=payload.id;if(!disabledRef.current)setOpen(true)}}
     const onAnswer=({payload})=>{const g=gameRef.current
       if(isOwner&&g?.mode==='group'&&payload?.gameId===g.id)
         handleAnswer(payload.uid,payload.answer)}
@@ -161,8 +164,8 @@ export default function Games({channelRef,me,isOwner,people}){
   const myAnswered=game?.type==='quiz'&&game.q.answeredNames.includes(me.display_name)
 
   return <>
-    <button onClick={()=>setOpen(!open)} title="Jogos de inglês"
-      className={`relative rounded-full p-3 ${game?'bg-fuchsia-600 animate-pulse':'bg-white/10 hover:bg-white/20'}`}>
+    <button onClick={()=>!disabled&&setOpen(!open)} disabled={disabled} title={disabled?'Silenciado pelo moderador':'Jogos de inglês'}
+      className={`relative rounded-full p-3 ${game?'bg-fuchsia-600 animate-pulse':'bg-white/10 hover:bg-white/20'} ${disabled?'opacity-50 cursor-not-allowed':''}`}>
       <Gamepad2/></button>
     {open&&<div className="absolute inset-0 z-20 flex items-center justify-center p-3 bg-black/60">
       <div className="glass bg-[#0B0F19]/95 rounded-3xl p-5 w-full max-w-lg max-h-full overflow-auto space-y-4 border-fuchsia-400/40">
