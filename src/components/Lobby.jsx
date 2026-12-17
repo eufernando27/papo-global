@@ -10,7 +10,7 @@ export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
   // Select explícito: visitante não tem acesso a password_hash (só is_private).
   const cols='id,owner_id,topic,language,level,max_participants,media_type,created_at,cover_url,theme,frame_style,empty_since,is_private,is_official,official_slot'
     +(guest?'':',password_hash')
-    +',owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until),room_participants(user_id,last_seen,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until))'
+    +',owner:profiles!rooms_owner_id_fkey(display_name,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until),room_participants(user_id,last_seen,away,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until))'
   const load=async()=>{const {data,error}=await supabase.from('rooms').select(cols).order('created_at',{ascending:false});if(!error)setRooms(data||[])}
   useEffect(()=>{load()
     const tick=setInterval(()=>setNow(Date.now()),1000)
@@ -65,8 +65,8 @@ export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
               {r.is_official?<span className="text-emerald-300 font-bold">🟢 Aberta 24h</span>:ultra?<span className="text-fuchsia-300 font-bold">💎 Ultra</span>:vip&&<span className="text-amber-400">★ Café</span>}</span></div>
           <h3 className="font-bold text-lg">{(r.is_private??!!r.password_hash)?'🔒 ':''}{r.topic}</h3>
           <div className="flex -space-x-2 min-h-[32px] items-center">{r.is_official&&<span title="Global, o robô parceiro — te esperando lá dentro" className="w-8 h-8 rounded-full bg-cyan-500/20 border border-cyan-400/60 flex items-center justify-center text-lg shrink-0 z-10">🤖</span>}{ps.slice(0,6).map(p=>guest
-              ?<Avatar key={p.user_id} p={p.profiles} size={32}/>
-              :<button key={p.user_id} title={`Ver perfil de ${p.profiles?.display_name||''}`}
+              ?<span key={p.user_id} className={p.away?'opacity-50 saturate-50':''} title={p.away?'Em segundo plano 💤':undefined}><Avatar p={p.profiles} size={32}/></span>
+              :<button key={p.user_id} className={p.away?'opacity-50 saturate-50':''} title={p.away?`${p.profiles?.display_name||''} — em segundo plano 💤`:`Ver perfil de ${p.profiles?.display_name||''}`}
                   onClick={()=>onProfile?.({id:p.user_id,...p.profiles})}>
                   <Avatar p={p.profiles} size={32}/></button>)}</div>
           {r.is_official

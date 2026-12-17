@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {resilientPeer} from '../lib/peer'
 import {Mic,MicOff,Video,VideoOff,MonitorUp,PhoneOff,Send,Smile,Crown,UserX,Star,VolumeX,Volume2,Ban,Undo2,LayoutGrid,List,CircleDot,Maximize2,Check} from 'lucide-react'
-import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,nickFx,effectActive,frameClass,freshParticipant,deleteParticipantKeepalive} from '../lib/supabase'
+import {supabase,EMOJIS,MEDIA_TYPES,mediaMeta,vipActive,vipOrUltra,ultraActive,fxClass,nickFx,effectActive,frameClass,freshParticipant,deleteParticipantKeepalive,markAwayKeepalive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Games from './Games'
@@ -25,7 +25,7 @@ const savedLayout=()=>{try{const v=localStorage.getItem('pg-room-layout')
 
 function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,variant='grid',avatarSize=72}){
   const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
-  const hasVid=stream?.getVideoTracks().length>0&&!camOff&&!p?.muted
+  const hasVid=stream?.getVideoTracks().length>0&&!camOff&&!p?.muted&&!p?.away
   // Foto/avatar (e o vídeo, quando a câmera está ligada) abre o mesmo
   // ProfileView da barra de amigos. Ações rápidas (seguir, presente,
   // mutar, promover, kick/ban) ficam nos botõezinhos fora da área
@@ -34,22 +34,23 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
   const open=()=>{if(!isBot)onProfile?.({id:p.user_id,...p?.profiles})}
   const botFace=sz=><span style={{fontSize:sz*0.62,lineHeight:1}} className="flex items-center justify-center w-full h-full" title="Global, o robô parceiro da sala oficial">🤖</span>
   const label=self?'Ver meu perfil':`Ver perfil de ${p?.profiles?.display_name||''}`
-  const badges=<>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400 shrink-0"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300 shrink-0"/>}{p?.muted&&<span title="Silenciado pelo moderador — só assistindo" className="text-[11px] shrink-0">🔇</span>}</>
+  const badges=<>{ultraActive(p?.profiles)?<span className="text-fuchsia-300">💎</span>:vipActive(p?.profiles)&&<span className="text-amber-400">★</span>}{p?.role==='owner'&&<Star size={12} className="text-amber-400 shrink-0"/>}{p?.role==='coowner'&&<Crown size={12} className="text-cyan-300 shrink-0"/>}{p?.muted&&<span title="Silenciado pelo moderador — só assistindo" className="text-[11px] shrink-0">🔇</span>}{p?.away&&<span title="Em segundo plano — foi mexer em outra coisa, mas continua na sala" className="text-[11px] shrink-0">💤</span>}</>
   const nameBtn=(cls='')=><button onClick={open} title="Ver perfil" className={`truncate ${nickFx(p?.profiles)} ${cls}`}>{p?.profiles?.display_name}</button>
   const frame=speaking?'ring-4 ring-emerald-400':ultraActive(p?.profiles)?'border border-fuchsia-400':vipActive(p?.profiles)?'border border-amber-400':''
 
-  if(variant==='bubbles')return <div className="w-[132px] flex flex-col items-center text-center gap-1">
+  if(variant==='bubbles')return <div className={`w-[132px] flex flex-col items-center text-center gap-1 ${p?.away?'opacity-60 saturate-50':''}`}>
     <button type="button" onClick={open} title={label} aria-label={label}
       className={`relative w-[72px] h-[72px] rounded-full overflow-hidden shrink-0 cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300 ${speaking?'ring-4 ring-emerald-400':''}`}>
       <video ref={r} autoPlay playsInline muted={self||!!p?.muted} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
       {!hasVid&&(isBot?botFace(72):<Avatar p={p?.profiles} size={72} speaking={speaking}/>)}
     </button>
     <div className="flex items-center justify-center gap-0.5 max-w-full text-xs">{nameBtn()}{badges}</div>
+    {p?.away&&<div className="text-[10px] text-gray-400">💤 em segundo plano</div>}
     <WatchChip p={p} compact watching={watching} onWatch={onWatch}/>
     {tag&&<div className="flex justify-center flex-wrap">{tag}</div>}
   </div>
 
-  if(variant==='list')return <div className={`glass rounded-2xl p-2 flex items-center gap-3 min-h-[76px] ${frame}`}>
+  if(variant==='list')return <div className={`glass rounded-2xl p-2 flex items-center gap-3 min-h-[76px] ${frame} ${p?.away?'opacity-60 saturate-50':''}`}>
     <button type="button" onClick={open} title={label} aria-label={label}
       className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 cursor-pointer transition hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-cyan-300 bg-black/30 flex items-center justify-center">
       <video ref={r} autoPlay playsInline muted={self||!!p?.muted} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
@@ -57,7 +58,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
     </button>
     <div className="flex-1 min-w-0">
       <div className="flex items-center gap-1 text-sm">{nameBtn('font-semibold')}{badges}
-        {self&&<span className="text-[11px] text-gray-400">(você)</span>}</div>
+        {self&&<span className="text-[11px] text-gray-400">(você)</span>}{p?.away&&<span className="text-[11px] text-gray-400">💤 em segundo plano</span>}</div>
       <div className="mt-1"><WatchChip p={p} compact watching={watching} onWatch={onWatch}/></div>
     </div>
     {tag&&<div className="flex items-center flex-wrap justify-end shrink max-w-[52%] sm:max-w-none">{tag}</div>}
@@ -65,7 +66,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
 
   // grid (quadradinhos), spot (destaque) e strip (faixa do destaque):
   // o tile preenche a célula — a grade dimensiona p/ caber todo mundo.
-  return <div className={`relative w-full h-full min-h-0 rounded-2xl overflow-hidden glass flex items-center justify-center ${frame}`}>
+  return <div className={`relative w-full h-full min-h-0 rounded-2xl overflow-hidden glass flex items-center justify-center ${frame} ${p?.away?'opacity-60 saturate-50':''}`}>
     <video ref={r} autoPlay playsInline muted={self||!!p?.muted} onClick={open} title={label}
       className={`absolute inset-0 w-full h-full object-cover cursor-pointer ${hasVid?'':'hidden'}`}/>
     {!hasVid&&<button type="button" onClick={open} title={label} aria-label={label}
@@ -73,7 +74,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
       {isBot?botFace(avatarSize):<Avatar p={p?.profiles} size={avatarSize} speaking={speaking}/>}</button>}
     <WatchChip p={p} watching={watching} onWatch={onWatch}/>
     <div className="absolute bottom-1 left-1 right-1 flex flex-col items-start gap-1">
-      <div className="max-w-full text-xs bg-black/70 rounded-lg px-2 py-1 flex gap-x-1 items-center">{nameBtn('max-w-[160px]')}{badges}</div>
+      <div className="max-w-full text-xs bg-black/70 rounded-lg px-2 py-1 flex gap-x-1 items-center">{nameBtn('max-w-[160px]')}{badges}{p?.away&&<span className="text-[10px] text-gray-300">em segundo plano</span>}</div>
       {tag}</div></div>
 }
 
@@ -134,7 +135,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content,system:true})
   const detect=(id,stream)=>{if(!stream.getAudioTracks().length)return
-    const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=256;ac.createMediaStreamSource(stream).connect(an)
+    const ac=new AudioContext();(R.current.acs??=[]).push(ac);const an=ac.createAnalyser();an.fftSize=256;ac.createMediaStreamSource(stream).connect(an)
     const buf=new Uint8Array(an.frequencyBinCount)
     const iv=setInterval(()=>{an.getByteFrequencyData(buf);const v=buf.reduce((a,b)=>a+b,0)/buf.length>18;setSpeaking(s=>s[id]===v?s:{...s,[id]:v})},200)
     R.current.stops.push(()=>{clearInterval(iv);ac.close()})}
@@ -151,6 +152,23 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const {data}=await supabase.from('room_bans')
       .select('*,profiles!room_bans_user_id_fkey(display_name,avatar_url)').eq('room_id',room.id)
       .order('created_at',{ascending:false});setBans(data||[])}
+  // Minha linha sumiu (limpeza enquanto o celular dormia em segundo
+  // plano)? Volto p/ a sala sozinho — salvo ban/kick ativo, aí saio.
+  const rejoinRef=useRef(0)
+  const ensurePresent=async()=>{if(leftRef.current||forcedRef.current)return
+    if(Date.now()-rejoinRef.current<5000)return;rejoinRef.current=Date.now()
+    const {data:b}=await supabase.from('room_bans').select('*')
+      .eq('room_id',room.id).eq('user_id',me.id).maybeSingle()
+    if(b?.type==='ban'||(b?.type==='kick'&&b.until&&new Date(b.until)>new Date()))
+      return forcedLeave(b)
+    const {data,error}=await supabase.from('room_participants')
+      .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
+        role:room.owner_id===me.id?'owner':'member',
+        last_seen:new Date().toISOString(),away:document.hidden,
+        youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
+      .select('joined_at').single()
+    if(error)return forcedLeave()
+    setJoinCutoff(data?.joined_at||new Date().toISOString());loadPeople()}
   const loadPeople=async()=>{const {data}=await supabase.from('room_participants').select('*,profiles(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until,is_admin)').eq('room_id',room.id).order('joined_at')
     const all=data||[],list=all.filter(p=>p.user_id===me.id||freshParticipant(p));peopleRef.current=list;setPeople(list)
     // Sino quando outra pessoa entra e som de desligar quando outra
@@ -166,7 +184,8 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           botSay(botScript(me).ownerArrived,{speak:false})
         if(novos.length)somAlguemEntrou()
         else if(sairam.length)somSairSala()}}
-    if(all.some(p=>p.user_id===me.id))joined.current=true;else if(joined.current&&!leftRef.current)forcedLeave()}
+    if(all.some(p=>p.user_id===me.id))joined.current=true
+    else if(joined.current&&!leftRef.current&&!forcedRef.current)ensurePresent()}
 
   // Tipo da sala: aplica na hora o que dá (desligar câmera/mic);
   // ligar o que não foi capturado ao entrar pede reentrar na sala.
@@ -188,7 +207,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
 
   useEffect(()=>{let dead=false;const c=R.current
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
-      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.muted===p.new?.muted&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
+      .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.muted===p.new?.muted&&p.old?.away===p.new?.away&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
         // Só mensagem de depois da minha entrada nesta sessão.
         if(!joinedAtRef.current){pendingMsgsRef.current.push(p.new);return}
@@ -210,7 +229,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     ;(async()=>{
       const type=mediaTypeRef.current
       const joinRow=async()=>{const {data:joinData,error:joinErr}=await supabase.from('room_participants')
-          .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
+          .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),away:false,away_since:null,youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
           .select('joined_at').single()
         if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
         // Corte do chat = joined_at desta sessão (trigger no banco
@@ -278,27 +297,59 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       c.recallAll=()=>{c.peer?.kick();callEveryone()}
     })()
     supabase.auth.getSession().then(({data})=>tokenRef.current=data.session?.access_token||null)
-    const beat=()=>{if(!leftRef.current)supabase.from('room_participants')
-      .update({last_seen:new Date().toISOString()}).eq('room_id',room.id).eq('user_id',me.id).then(()=>{})}
-    const hb=setInterval(()=>{beat();loadPeople()},15000) // heartbeat + expira fantasmas na tela
+    // Presença em segundo plano: trocar de aba/app NÃO sai da sala.
+    // A pessoa continua visível com selo 💤 (away) e o heartbeat segue
+    // por um Web Worker (timer de aba escondida é estrangulado p/
+    // 1x/min ou congela; o do worker continua). Só some de verdade
+    // após 5 min sem sinal (fechou a aba/app) ou saindo pelo botão.
+    let awayNow=document.hidden
+    const beat=()=>{if(leftRef.current)return
+      const away=document.hidden,changed=away!==awayNow;awayNow=away
+      supabase.from('room_participants')
+        .update({last_seen:new Date().toISOString(),away,
+          ...(changed?{away_since:away?new Date().toISOString():null}:{})})
+        .eq('room_id',room.id).eq('user_id',me.id).then(()=>{})}
+    let hbWorker=null,hbTimer=null
+    const tick=()=>{beat();if(!document.hidden)loadPeople()}
+    try{hbWorker=new Worker(URL.createObjectURL(new Blob(
+        ['setInterval(()=>postMessage(1),20000)'],{type:'text/javascript'})))
+      hbWorker.onmessage=tick}
+    catch{hbTimer=setInterval(tick,20000)}
+    // pagehide/beforeunload: NÃO apaga da sala (pode ser só troca de
+    // app no celular). Marca 💤 com keepalive; se a aba fechou de
+    // verdade, a limpeza tira após 5 min sem heartbeat.
+    const onHide=()=>{if(!leftRef.current)markAwayKeepalive(room.id,me.id,tokenRef.current)}
     const bye=()=>{if(leftRef.current)return;leftRef.current=true
       deleteParticipantKeepalive(room.id,me.id,tokenRef.current)}
-    const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople();c.recallAll?.()}}
-    const onShow=e=>{if(e.persisted&&leftRef.current){leftRef.current=false // voltou do bfcache: entra de novo
-      // Nova entrada = chat do zero, sem o que foi dito na ausência.
-      joinedAtRef.current=null;pendingMsgsRef.current=[];setMsgs([])
-      supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
-        role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),
-        youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
-        .select('joined_at').single()
-        .then(({data})=>{setJoinCutoff(data?.joined_at||new Date().toISOString());loadPeople()})}}
-    const onOnline=()=>c.recallAll?.()
+    // Voltou p/ a sala: limpa o 💤, retoma áudio/vídeo e religa pares.
+    // O iOS pode suspender mic/câmera em segundo plano — se a trilha
+    // morreu, captura de novo e troca nas chamadas sem sair da sala.
+    const reviveMedia=async()=>{const local=c.local
+      if(!local||mediaTypeRef.current==='text')return
+      if(!local.getTracks().some(t=>t.readyState==='ended'))return
+      try{const hadVideo=local.getVideoTracks().length>0
+        const fresh=await navigator.mediaDevices.getUserMedia(
+          hadVideo?{audio:true,video:true}:{audio:true})
+        fresh.getTracks().forEach(t=>{const old=local.getTracks().find(x=>x.kind===t.kind)
+          t.enabled=old?old.enabled:true
+          Object.values(c.calls).forEach(call=>call.peerConnection?.getSenders()
+            .find(x=>x.track?.kind===t.kind)?.replaceTrack(t).catch(()=>{}))})
+        c.local=fresh;addStream(myPeer,fresh)}catch{
+        setErr('Microfone/câmera não voltaram do segundo plano — toque no microfone ou saia e entre de novo.')}}
+    const onReturn=()=>{if(leftRef.current)return;beat();loadPeople()
+      ;(c.acs||[]).forEach(ac=>ac.resume?.().catch(()=>{}))
+      document.querySelectorAll('video').forEach(v=>v.play?.().catch(()=>{}))
+      reviveMedia();c.recallAll?.()}
+    const onVis=()=>{if(document.visibilityState==='visible')onReturn();else beat()}
+    const onShow=e=>{if(e.persisted)onReturn()} // voltou do bfcache: continua na sala
+    const onOnline=()=>{beat();c.recallAll?.()}
     window.addEventListener('online',onOnline)
-    window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
+    window.addEventListener('pagehide',onHide);window.addEventListener('beforeunload',onHide)
     window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
-    return()=>{dead=true;clearInterval(hb);stopBotVoice();botTimersRef.current.forEach(clearTimeout)
+    return()=>{dead=true;hbWorker?.terminate();clearInterval(hbTimer)
+      stopBotVoice();botTimersRef.current.forEach(clearTimeout)
       window.removeEventListener('online',onOnline)
-      window.removeEventListener('pagehide',bye);window.removeEventListener('beforeunload',bye)
+      window.removeEventListener('pagehide',onHide);window.removeEventListener('beforeunload',onHide)
       window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
       if(!leftRef.current){say(`${me.display_name} saiu da sala`);bye()}
       // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
