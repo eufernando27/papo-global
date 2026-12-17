@@ -78,6 +78,8 @@ export const MISSIONS=[
     desc:'Bônus diário — cresce com a sequência de dias',reward:'10–24'},
   {key:'join_room',emoji:'🎙️',label:'Entrar numa sala',
     desc:'Converse por voz, vídeo ou texto',reward:10},
+  {key:'arrival_talk',emoji:'🎯',label:'Falar 3 frases em inglês',
+    desc:'Na sala oficial 🌎, responda o Global 🤖 no chat',reward:20},
   {key:'play_game',emoji:'🎮',label:'Jogar um jogo de inglês',
     desc:'Quiz, palavra embaralhada ou forca, solo ou em grupo',reward:10},
   {key:'follow_someone',emoji:'👥',label:'Seguir alguém novo',
