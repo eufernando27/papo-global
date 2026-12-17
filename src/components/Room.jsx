@@ -7,7 +7,7 @@ import FollowButton from './FollowButton'
 import Games from './Games'
 import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
-import {claimMission} from '../lib/coins'
+import {completeMission} from '../lib/coins'
 import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
@@ -167,7 +167,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       const joinRow=async()=>{const {error:joinErr}=await supabase.from('room_participants')
           .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
         if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
-        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);claimMission('join_room');return true}
+        somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);completeMission('join_room');return true}
       if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
       let local
       try{local=await navigator.mediaDevices.getUserMedia(

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {X,Heart,MessageCircle,Send,ArrowLeft,UserPlus,UserCheck} from 'lucide-react'
 import {supabase,vipActive,ultraActive,nickFx,freshParticipant} from '../lib/supabase'
 import Avatar from './Avatar'
-import {claimMission} from '../lib/coins'
+import {completeMission} from '../lib/coins'
 import {somCurtida,somSeguir} from '../lib/sound'
 
 // Painel social: seguir pessoas, curtir perfis e conversar no privado (DM).
@@ -43,7 +43,7 @@ export default function Social({me,online,unread={},onRead,onDmPeer,onClose,onPr
     .on('postgres_changes',{event:'*',schema:'public',table:'room_participants'},p=>{if(p.eventType!=='UPDATE')load()})
     .subscribe();return()=>supabase.removeChannel(c)},[])
   const isF=id=>fol.some(x=>x.id===id)
-  const follow=id=>{somSeguir();supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(()=>{claimMission('follow_someone');load()})}
+  const follow=id=>{somSeguir();supabase.from('friendships').insert({follower_id:me.id,followed_id:id}).then(()=>{completeMission('follow_someone');load()})}
   const unfollow=id=>supabase.from('friendships').delete().eq('follower_id',me.id).eq('followed_id',id).then(load)
   const toggleLike=id=>{const liked=myLikes.has(id)
     // atualização otimista; o Realtime confirma em seguida

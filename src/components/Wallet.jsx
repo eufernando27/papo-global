@@ -13,14 +13,14 @@ const todaySP=()=>new Date().toLocaleDateString('en-CA',
   {timeZone:'America/Sao_Paulo'}) // YYYY-MM-DD no fuso de SP (igual ao servidor)
 
 const MISSION_HINT={
-  join_room:'Entre numa sala e resgate de novo 🎙️',
+  join_room:'Entre numa sala para concluir 🎙️',
   play_game:'Termine um jogo de inglês numa sala 🎮',
   follow_someone:'Siga alguém nas salas ou lives 👥',
   send_gift:'Envie um presente p/ um VIP/Ultra 🎁',
 }
 
 export default function Wallet({me,onClose,onOpenShop}){
-  const [w,setW]=useState(null),[claimed,setClaimed]=useState({})
+  const [w,setW]=useState(null),[claimed,setClaimed]=useState({}),[completed,setCompleted]=useState({}),[expired,setExpired]=useState({})
   const [ledger,setLedger]=useState([]),[busy,setBusy]=useState('')
   const [hint,setHint]=useState({})
   const [withdrawals,setWithdrawals]=useState([])
@@ -31,15 +31,26 @@ export default function Wallet({me,onClose,onOpenShop}){
   const load=async()=>{
     const [{data:wallet},{data:missions},{data:rows},{data:wds}]=await Promise.all([
       supabase.rpc('get_my_wallet'),
-      supabase.from('daily_missions').select('mission_key')
-        .eq('user_id',me.id).eq('day',todaySP()),
+      supabase.from('daily_missions')
+        .select('mission_key,day,completed_at,claimed_at,amount')
+        .eq('user_id',me.id)
+        .gte('day',new Date(Date.now()-864e5).toLocaleDateString('en-CA',
+          {timeZone:'America/Sao_Paulo'})),
       supabase.from('coin_ledger').select('*').eq('user_id',me.id)
         .order('created_at',{ascending:false}).limit(30),
       supabase.from('withdrawal_requests').select('*').eq('user_id',me.id)
         .order('created_at',{ascending:false}).limit(10),
     ])
     setW(wallet)
-    setClaimed(Object.fromEntries((missions||[]).map(m=>[m.mission_key,true])))
+    const today=todaySP(),mrows=missions||[]
+    // Hoje: resgatada x concluída aguardando resgate manual.
+    // Ontem concluída e não resgatada = recompensa perdida/expirada.
+    setClaimed(Object.fromEntries(mrows.filter(m=>m.day===today&&m.claimed_at)
+      .map(m=>[m.mission_key,true])))
+    setCompleted(Object.fromEntries(mrows.filter(m=>m.day===today&&!m.claimed_at)
+      .map(m=>[m.mission_key,m.amount])))
+    setExpired(Object.fromEntries(mrows.filter(m=>m.day<today&&!m.claimed_at)
+      .map(m=>[m.mission_key,m.amount])))
     setLedger(rows||[]);setWithdrawals(wds||[])
     supabase.rpc('get_gift_stats',{p_user:me.id})
       .then(({data})=>setGiftStats(data))
@@ -53,7 +64,9 @@ export default function Wallet({me,onClose,onOpenShop}){
     setBusy('')
     if(!data)return
     if(data.awarded>0||data.already){
-      setClaimed(c=>({...c,[key]:true}));setHint(h=>({...h,[key]:''}));load()
+      setClaimed(c=>({...c,[key]:true}))
+      setCompleted(c=>{const n={...c};delete n[key];return n})
+      setHint(h=>({...h,[key]:''}));load()
     }else if(data.pending){
       setHint(h=>({...h,[key]:MISSION_HINT[key]||'Ainda não cumprida'}))
     }
@@ -165,8 +178,15 @@ export default function Wallet({me,onClose,onOpenShop}){
         </section>
 
         <section className="space-y-2">
-          <h3 className="font-bold">✅ Missões de hoje</h3>
+          <h3 className="font-bold">✅ Missões de hoje
+            {Object.keys(completed).length>0&&<span className="ml-2 text-xs bg-red-500 text-white rounded-full px-2 py-0.5 animate-pulse">
+              {Object.keys(completed).length} aguardando resgate</span>}</h3>
+          <p className="text-xs text-gray-400">Complete a missão e toque em
+            <b className="text-amber-300"> Resgatar</b> aqui na carteira para
+            receber as moedas. Sem resgate até o fim do dia, a recompensa
+            <b className="text-red-300"> expira e se perde</b>.</p>
           {MISSIONS.map(m=>{const done=claimed[m.key]
+            const ready=!done&&m.key in completed
             return <div key={m.key} className="rounded-2xl bg-white/5 border border-white/10 p-3">
               <div className="flex items-center gap-3">
                 <span className="text-2xl">{m.emoji}</span>
@@ -178,11 +198,19 @@ export default function Wallet({me,onClose,onOpenShop}){
                   +{m.reward} 🪙</span>
                 {done
                   ?<span className="text-emerald-300 text-sm font-bold flex items-center gap-1">
-                    <Check size={16}/>Feito</span>
-                  :<button onClick={()=>claim(m.key)} disabled={busy===m.key}
-                    className="neon text-white rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50">
-                    {busy===m.key?'...':'Resgatar'}</button>}
+                    <Check size={16}/>Resgatado</span>
+                  :ready||m.key==='daily_login'
+                  ?<button onClick={()=>claim(m.key)} disabled={busy===m.key}
+                    className="neon text-white rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50 animate-pulse">
+                    {busy===m.key?'...':'Resgatar'}</button>
+                  :<span className="text-gray-500 text-xs font-bold whitespace-nowrap">
+                    A fazer</span>}
               </div>
+              {ready&&<p className="text-xs text-emerald-300 mt-1.5 ml-11">
+                ✅ Concluída! Resgate hoje ou perde as moedas.</p>}
+              {!done&&!ready&&expired[m.key]!==undefined&&
+                <p className="text-xs text-red-300 mt-1.5 ml-11">
+                ⌛ A de ontem expirou sem resgate — recompensa perdida.</p>}
               {hint[m.key]&&!done&&<p className="text-xs text-amber-300 mt-1.5 ml-11">
                 {hint[m.key]}</p>}
             </div>})}

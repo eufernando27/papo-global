@@ -4,7 +4,7 @@ import {supabase,vipActive,vipOrUltra,ultraActive,nickFx,expiryText,mediaMeta,fr
 import {attemptJoinRoom} from '../lib/joinRoom'
 import Avatar from './Avatar'
 import {GiftPicker} from './Gifts'
-import {giftMeta,claimMission} from '../lib/coins'
+import {giftMeta,completeMission} from '../lib/coins'
 import {somCurtida,somSeguir} from '../lib/sound'
 
 // Perfil de uma pessoa: abre ao tocar nela onde ela já é visível
@@ -68,7 +68,7 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
     const {error}=next
       ?await supabase.from('friendships').insert({follower_id:me.id,followed_id:userId})
       :await supabase.from('friendships').delete().eq('follower_id',me.id).eq('followed_id',userId)
-    if(error){setFollowing(!next);load()}else if(next){somSeguir();claimMission('follow_someone')}}
+    if(error){setFollowing(!next);load()}else if(next){somSeguir();completeMission('follow_someone')}}
   const toggleLike=async()=>{const next=!liked;setLiked(next);if(next)somCurtida()
     setStats(s=>s&&{...s,likes:Math.max(0,s.likes+(next?1:-1))})
     const {error}=next

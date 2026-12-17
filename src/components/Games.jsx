@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Gamepad2,X,Trophy,RotateCcw,Flag,Users,User,Send} from 'lucide-react'
 import {WORDS,shuffle,pickWords,scrambleWord,norm} from '../lib/words'
-import {earnCoins,claimMission} from '../lib/coins'
+import {earnCoins,completeMission} from '../lib/coins'
 
 // Jogos de inglês dentro da sala.
 // - Grupo: só o dono inicia/encerra; ele é o anfitrião (valida respostas
@@ -125,7 +125,7 @@ export default function Games({channelRef,me,isOwner,people}){
     const won=top&&top[0]===me.id&&top[1].pts>0
     ;(async()=>{await earnCoins('game_finish',ref)
       if(won)await earnCoins('game_win',ref)
-      claimMission('play_game')})()
+      completeMission('play_game')})()
   },[game?.phase,game?.id])
 
   // ---------- broadcast do grupo ----------

@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {X,Gift} from 'lucide-react'
 import {supabase,vipOrUltra} from '../lib/supabase'
-import {GIFTS,giftMeta,diamondsFor,sendGift,claimMission,coinToast} from '../lib/coins'
+import {GIFTS,giftMeta,diamondsFor,sendGift,completeMission,coinToast} from '../lib/coins'
 import Avatar from './Avatar'
 import {somPresente} from '../lib/sound'
 
@@ -45,7 +45,7 @@ export function GiftPicker({me,receiver,receivers,context='profile',contextId,
       setCoins(data.coins)
       onSent?.(g,data,to)
       coinToast(`🎁 ${g.label} enviado para ${to.display_name}!`)
-      claimMission('send_gift') // missão diária (servidor confere a prova)
+      completeMission('send_gift') // missão diária (servidor confere a prova)
       onClose()
     }catch(e){setErr(e.message);setBusy('')}
   }

@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {UserPlus,UserCheck} from 'lucide-react'
 import {supabase} from '../lib/supabase'
-import {claimMission} from '../lib/coins'
+import {completeMission} from '../lib/coins'
 import {somSeguir} from '../lib/sound'
 
 // Botão seguir/deixar de seguir, usado onde você encontra a pessoa
@@ -19,7 +19,7 @@ export default function FollowButton({meId,userId,compact}){
     const {error}=next
       ?await supabase.from('friendships').insert({follower_id:meId,followed_id:userId})
       :await supabase.from('friendships').delete().eq('follower_id',meId).eq('followed_id',userId)
-    if(error)setFollowing(!next);else if(next){somSeguir();claimMission('follow_someone')}}
+    if(error)setFollowing(!next);else if(next){somSeguir();completeMission('follow_someone')}}
   if(compact)return <button onClick={toggle} title={following?'Seguindo — toque para deixar de seguir':'Seguir'}
     className={following?'text-emerald-300':'text-cyan-300'}>
     {following?<UserCheck size={13}/>:<UserPlus size={13}/>}</button>
