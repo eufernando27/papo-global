@@ -76,9 +76,14 @@ export default function Wallet({me,onClose,onOpenShop}){
   const cashable=w?.diamonds_matured??w?.diamonds_cashable??0
   const maturing=w?.diamonds_maturing??0
   const accountTooYoung=(w?.account_age_days??99)<7
+  // Saque exclusivo Café VIP/Ultra ATIVO (servidor confere de novo).
+  // Sem plano o saldo fica guardado — assinar de novo libera o saque.
+  const canWithdraw=w?.can_withdraw??vipOrUltra(me)
   const wdAmount=parseInt(wdDiamonds,10)||0
   const hasOpenWd=withdrawals.some(x=>x.status==='pending'||x.status==='approved')
   const withdraw=async()=>{if(busy)return;setWdErr('');setWdOk('')
+    if(!canWithdraw)return setWdErr(
+      'Saque exclusivo Café VIP/Ultra — seus diamantes ficam guardados, assine um plano para sacar.')
     if(wdAmount<WITHDRAW_MIN)return setWdErr(
       `Saque mínimo de ${WITHDRAW_MIN.toLocaleString('pt-BR')} diamantes sacáveis (${fmtBRL(diamondsToBRL(WITHDRAW_MIN))}).`)
     if(accountTooYoung)return setWdErr(
@@ -242,7 +247,8 @@ export default function Wallet({me,onClose,onOpenShop}){
                   <b>{new Date(w.next_release_at).toLocaleDateString('pt-BR')}</b></>}.</>}
               {(w?.diamonds_locked??0)>0&&<> Os {(w.diamonds_locked).toLocaleString('pt-BR')} restantes vieram
                 de moedas grátis (jogos/missões) e não viram dinheiro.</>}</p>
-            <p className="text-xs text-gray-400">Regras: <b>100 diamantes sacáveis =
+            <p className="text-xs text-gray-400">Regras: saque <b>exclusivo Café
+              VIP/Ultra ativo</b> · <b>100 diamantes sacáveis =
               R$ 3,50</b> · saque mínimo de <b>1.000 💎 (R$ 35,00)</b> · só é sacável
               o diamante gerado por presente pago com moeda comprada · o pedido passa
               por análise e o Pix é enviado manualmente após a aprovação.</p>
@@ -260,7 +266,16 @@ export default function Wallet({me,onClose,onOpenShop}){
               {w?.account_age_days??0} dia(s) — o saque libera quando ela completar
               7 dias{w?.withdraw_eligible_at&&<> ({new Date(w.withdraw_eligible_at)
                 .toLocaleDateString('pt-BR')})</>}.</p>}
-            {hasOpenWd
+            {!canWithdraw
+              ?<div className="rounded-xl bg-fuchsia-400/5 border border-fuchsia-400/25 p-3 space-y-2.5 text-center">
+                <p className="text-sm text-gray-200">🔒 <b>Saque exclusivo Café
+                  VIP/Ultra</b> — seus diamantes ficam guardados, assine um
+                  plano para sacar.</p>
+                <button onClick={onOpenShop}
+                  className="w-full rounded-xl py-3 font-extrabold text-sm text-white bg-gradient-to-r from-fuchsia-600 to-pink-500 hover:opacity-90">
+                  Assinar Café VIP / Ultra 🛍️</button>
+              </div>
+              :hasOpenWd
               ?<p className="text-sm text-amber-300">⏳ Você já tem um saque em
                 andamento — aguarde ele ser concluído para pedir outro.</p>
               :<>
