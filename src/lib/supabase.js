@@ -29,13 +29,24 @@ export const sha256=async s=>{const b=await crypto.subtle.digest('SHA-256',new T
 // Curtidas necessárias p/ conta grátis trocar a foto (regra também no banco)
 export const LIKE_GOAL=20
 
-// Presença na sala: heartbeat a cada 15s; sem sinal há +45s = já saiu
-// (fechou a aba/app sem avisar) e não conta na lista nem segura a sala.
-export const STALE_MS=45000
+// Presença na sala: heartbeat (worker, continua em segundo plano);
+// sem sinal há +5min = já saiu de verdade (fechou a aba/app) e não
+// conta na lista nem segura a sala. Trocar de aba/app NÃO sai: a
+// pessoa fica visível com selo 💤 em segundo plano (away).
+export const STALE_MS=5*60*1000
 export const freshParticipant=p=>!p?.last_seen||Date.now()-new Date(p.last_seen).getTime()<STALE_MS
 // Plano permanente (dono): vencimento em ano >2100 = "para sempre"
 export const isPermanent=d=>!!d&&new Date(d).getFullYear()>2100
 export const expiryText=d=>isPermanent(d)?'para sempre ♾️':d?`até ${new Date(d).toLocaleDateString('pt-BR')}`:''
+// Marca "em segundo plano" sobrevivendo à troca de aba/app: PATCH via
+// REST com keepalive (o supabase-js comum pode ser cancelado no
+// pagehide). NÃO apaga a pessoa da sala — ela continua presente 💤.
+export const markAwayKeepalive=(roomId,userId,token)=>{
+  try{fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/room_participants?room_id=eq.${roomId}&user_id=eq.${userId}`,
+    {method:'PATCH',keepalive:true,headers:{apikey:import.meta.env.VITE_SUPABASE_ANON_KEY,
+      Authorization:`Bearer ${token||import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+      'Content-Type':'application/json',Prefer:'return=minimal'},
+      body:JSON.stringify({away:true,last_seen:new Date().toISOString()})}).catch(()=>{})}catch{}}
 // Saída da sala que sobrevive ao fechamento da aba: DELETE via REST com
 // keepalive (o supabase-js comum é cancelado no pagehide/beforeunload).
 export const deleteParticipantKeepalive=(roomId,userId,token)=>{
