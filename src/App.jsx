@@ -22,7 +22,7 @@ export default function App(){
   const [session,setSession]=useState(undefined),[me,setMe]=useState(null),[room,setRoom]=useState(null),[modal,setModal]=useState(null),[social,setSocial]=useState(false),[online,setOnline]=useState([]),[view,setView]=useState('lobby'),[unread,setUnread]=useState({}),[mudo,setMudo]=useState(somMudo())
   const [guest,setGuest]=useState(false),[authMode,setAuthMode]=useState('in'),[promptAuth,setPromptAuth]=useState(false)
   const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
-  const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null)
+  const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null),[toastWallet,setToastWallet]=useState(false)
   const [shopFocus,setShopFocus]=useState(null)
   const [lobbyOpen,setLobbyOpen]=useState(false)
   const diamondsRef=useRef(null)
@@ -93,9 +93,14 @@ export default function App(){
     loadWallet()
     const onCoins=e=>{if(e.detail?.coins!==undefined)
         setWallet(w=>w?{...w,coins:e.detail.coins}:w);else loadWallet()}
-    const onToast=e=>setToast(e.detail.text)
+    const onToast=e=>{setToast(e.detail.text);setToastWallet(false)}
+    // Missão concluída: notificação clicável abre a carteira p/ resgatar
+    // manualmente (sem resgate no dia, a recompensa expira).
+    const onMission=e=>{setToast(e.detail.text);setToastWallet(true)
+      setWallet(w=>w?{...w,missions_claimable:e.detail.missions_claimable}:w)}
     window.addEventListener('coins-changed',onCoins)
     window.addEventListener('coin-toast',onToast)
+    window.addEventListener('mission-completed',onMission)
     const ch=supabase.channel('wallet-'+me.id)
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'wallets',
         filter:`user_id=eq.${me.id}`},p=>{
@@ -107,14 +112,17 @@ export default function App(){
           paid_coins:p.new.paid_coins,free_coins:p.new.coins-(p.new.paid_coins||0),
           diamonds_cashable:p.new.diamonds_cashable,
           diamonds_locked:p.new.diamonds-(p.new.diamonds_cashable||0),
-          streak:p.new.streak,login_claimed_today:w?.login_claimed_today}))})
+          streak:p.new.streak,login_claimed_today:w?.login_claimed_today,
+          missions_claimable:w?.missions_claimable}))})
       .subscribe()
     return()=>{window.removeEventListener('coins-changed',onCoins)
       window.removeEventListener('coin-toast',onToast)
+      window.removeEventListener('mission-completed',onMission)
       supabase.removeChannel(ch)}},[me?.id])
   useEffect(()=>{if(!toast)return
-    const t=setTimeout(()=>setToast(null),3800);return()=>clearTimeout(t)},[toast])
-  const toastEl=toast&&<div className="coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)]">{toast}</div>
+    const t=setTimeout(()=>setToast(null),toastWallet?9000:3800);return()=>clearTimeout(t)},[toast,toastWallet])
+  const toastEl=toast&&<div onClick={toastWallet?()=>{setToast(null);setModal('wallet')}:undefined}
+    className={`coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)] max-w-[92vw] text-center ${toastWallet?'cursor-pointer animate-pulse':''}`}>{toast}{toastWallet&&<span className="block text-xs text-amber-300">Toque para resgatar 👆</span>}</div>
   const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}
     onOpenShop={()=>{setModal(null);loadWallet();loadMe();goShop()}}/>
   const unreadTotal=Object.values(unread).reduce((a,b)=>a+b,0)
@@ -146,7 +154,9 @@ export default function App(){
       {me?.is_admin&&<button onClick={()=>setModal('admin')} title="Painel admin" className="ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center"><Shield size={16}/><span className="hidden md:inline">Admin · {online.length} online</span><span className="md:hidden">{online.length}</span></button>}
       {me&&<button onClick={()=>setModal('wallet')} title="Minha carteira: moedas, diamantes e missões diárias"
         className="relative bg-amber-400/15 border border-amber-400/40 text-amber-200 rounded-xl px-3 py-2 text-sm font-extrabold flex gap-1 items-center">
-        🪙 {wallet?.coins??'...'}{wallet&&!wallet.login_claimed_today&&<span className="absolute -top-1.5 -right-1.5 w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[11px] flex items-center justify-center animate-pulse">!</span>}</button>}
+        🪙 {wallet?.coins??'...'}{wallet&&((wallet.missions_claimable||0)>0
+          ?<span title="Missões aguardando resgate — só hoje!" className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center animate-pulse">{wallet.missions_claimable}</span>
+          :!wallet.login_claimed_today&&<span className="absolute -top-1.5 -right-1.5 w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[11px] flex items-center justify-center animate-pulse">!</span>)}</button>}
       <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className="bg-white/10 rounded-xl px-3 py-2 text-sm">{mudo?<VolumeX size={16}/>:<Volume2 size={16}/>}</button>
       <button onClick={isGuest?requireAuth:()=>setSocial(s=>!s)} title={isGuest?`${online.length} pessoa(s) online agora`:unreadTotal?`${unreadTotal} mensagem(ns) privada(s) não lida(s)`:'Social'} className="relative bg-white/10 rounded-xl px-3 py-2 text-sm flex gap-1 items-center"><Users size={16}/>{online.length}{!isGuest&&badge}</button>
       {isGuest
