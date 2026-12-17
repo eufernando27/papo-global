@@ -40,3 +40,37 @@ export const scrambleWord=w=>{let s=w,tries=0
   while(s===w&&tries++<20)s=shuffle(w.split('')).join('')
   return s.toUpperCase()}
 export const norm=s=>(s||'').toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+
+// Frases p/ o jogo "Complete a frase" (solo): [frase com ___, resposta, tradução, nível]
+export const SENTENCES=[
+['I drink ___ every morning.','coffee','Eu bebo café toda manhã.',1],
+['She reads a ___ before bed.','book','Ela lê um livro antes de dormir.',1],
+['The ___ is very hot today.','sun','O sol está muito quente hoje.',1],
+['We live in a small ___.','house','Nós moramos numa casa pequena.',1],
+['My ___ is my best friend.','dog','Meu cachorro é meu melhor amigo.',1],
+['I need ___ to buy food.','money','Eu preciso de dinheiro para comprar comida.',1],
+['They play ___ at school.','music','Eles tocam música na escola.',1],
+['It is ___ outside, take a coat.','cold','Está frio lá fora, pegue um casaco.',1],
+['We go to the ___ on weekends.','beach','Nós vamos à praia nos fins de semana.',1],
+['He drives a fast ___.','car','Ele dirige um carro rápido.',1],
+['I eat ___ for breakfast.','bread','Eu como pão no café da manhã.',1],
+['The ___ sleeps all day.','cat','O gato dorme o dia todo.',1],
+['We need a ___ for the flight.','ticket','Precisamos de uma passagem para o voo.',2],
+['The ___ will be sunny tomorrow.','weather','O clima estará ensolarado amanhã.',2],
+['She speaks three different ___.','language','Ela fala três idiomas diferentes.',2],
+['Eating vegetables keeps you ___.','healthy','Comer vegetais mantém você saudável.',2],
+['I have a ___ about the homework.','question','Eu tenho uma pergunta sobre a tarefa.',2],
+['The hotel is near the ___.','airport','O hotel fica perto do aeroporto.',2],
+['It was a long ___ across the country.','journey','Foi uma longa jornada pelo país.',2],
+['This bag is too ___, I cannot buy it.','expensive','Esta bolsa é cara demais, não posso comprar.',2],
+['He ___ forgets his keys at home.','always','Ele sempre esquece as chaves em casa.',2],
+['We stayed home ___ it was raining.','because','Ficamos em casa porque estava chovendo.',2],
+['This is a great ___ to learn English.','opportunity','Esta é uma ótima oportunidade para aprender inglês.',3],
+['Protecting the ___ is our responsibility.','environment','Proteger o meio ambiente é nossa responsabilidade.',3],
+['She has a lot of ___ in herself.','confidence','Ela tem muita confiança em si mesma.',3],
+['It was a difficult ___, but he made it.','decision','Foi uma decisão difícil, mas ele a tomou.',3],
+['Please come here ___, it is urgent.','immediately','Por favor venha aqui imediatamente, é urgente.',3],
+['He saw his ___ on the wall.','shadow','Ele viu sua sombra na parede.',2],
+['Success comes after many moments of ___.','failure','O sucesso vem depois de muitos momentos de fracasso.',3],
+['Is this seat ___?','available','Este assento está disponível?',3],
+]
