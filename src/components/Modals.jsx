@@ -54,7 +54,10 @@ export function Profile({me,onClose,onDone,openShop,openClub}){
     const f=await supabase.from('friendships').select('*',{count:'exact',head:true}).eq('followed_id',me.id)
     const g=await supabase.from('friendships').select('*',{count:'exact',head:true}).eq('follower_id',me.id)
     setLikes(l.count||0);setFans(f.count||0);setFollowing(g.count||0)})()},[])
-  const canPhoto=vip||me.photo_unlocked||(likes||0)>=LIKE_GOAL
+  // Foto: iniciais até desbloquear (20 curtidas, plano pago ou lojinha).
+  // Desbloqueou uma vez = troca de foto liberada PARA SEMPRE, mesmo se
+  // o plano vencer depois (só a foto; o resto continua sendo do plano).
+  const canPhoto=!!me.photo_unlocked||vip||(likes||0)>=LIKE_GOAL
   const fxShop=!vip&&effectActive(me)
   const save=async()=>{const {error}=await supabase.from('profiles').update({display_name:name,nick_effect:effect||null}).eq('id',me.id);if(error)return alert(error.message);await onDone();onClose()}
   const up=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;setBusy(true)
@@ -72,13 +75,13 @@ export function Profile({me,onClose,onDone,openShop,openClub}){
       <span><b>{following}</b> seguindo</span></p>
     {canPhoto
       ?<><label className="block text-center text-sm text-cyan-300 cursor-pointer">{busy?'Enviando...':'📷 Trocar foto'}<input type="file" accept="image/*" hidden onChange={up}/></label>
-        {!vip&&<p className="text-center text-xs text-pink-300">❤️ Foto liberada para sempre — você atingiu {LIKE_GOAL} curtidas 🎉</p>}</>
+        <p className="text-center text-xs text-pink-300">📷 Troca de foto liberada para sempre 🎉{vip?' Mesmo se o plano vencer, a foto continua liberada.':''}</p></>
       :<div className="space-y-1.5">
-        <p className="text-center text-sm text-gray-300">📷 <b>{likes??0}/{LIKE_GOAL} curtidas</b> para liberar a foto para sempre</p>
+        <p className="text-center text-sm text-gray-300">📷 <b>{likes??0}/{LIKE_GOAL} curtidas</b> para liberar a troca de foto</p>
         <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
           <div className="h-full rounded-full bg-gradient-to-r from-pink-500 to-fuchsia-400 transition-all"
             style={{width:`${Math.min(100,((likes||0)/LIKE_GOAL)*100)}%`}}/></div>
-        <p className="text-center text-xs text-gray-500">Ao atingir {LIKE_GOAL} curtidas, a foto fica liberada para sempre, mesmo se as curtidas caírem depois. Ou libere na hora com o Café VIP ☕</p>
+        <p className="text-center text-xs text-gray-500">Por enquanto você aparece com as iniciais do seu nome. A troca de foto libera para sempre ao atingir {LIKE_GOAL} curtidas, ao assinar o Café VIP/Ultra ☕💎 ou ao comprar o desbloqueio na lojinha de moedas 🛍️ — e continua liberada mesmo se o plano vencer depois.</p>
       </div>}
     {vip?<>
       <input className={inp} value={name} onChange={e=>setName(e.target.value)} maxLength={30}/>
