@@ -9,7 +9,7 @@ import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {completeMission,coinToast} from '../lib/coins'
 import {BOT_PERSON,botScript,speakBot,stopBotVoice,botVoiceOn,setBotVoice,encontroText} from '../lib/globalBot'
-import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo} from '../lib/sound'
+import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo,sessaoChamada,sessaoAmbiente} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
 // quadradinhos (grade que cabe todo mundo), vertical (lista), bolinhas
@@ -24,7 +24,14 @@ const savedLayout=()=>{try{const v=localStorage.getItem('pg-room-layout')
   return LAYOUTS.some(l=>l.id===v)?v:'grid'}catch{return 'grid'}}
 
 function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,variant='grid',avatarSize=72}){
-  const r=useRef();useEffect(()=>{if(r.current&&stream)r.current.srcObject=stream},[stream])
+  const r=useRef();useEffect(()=>{const v=r.current;if(!v)return
+    if(stream&&v.srcObject!==stream)v.srcObject=stream
+    // muted precisa ser PROPRIEDADE (atributo React não atualiza) —
+    // senão tile remoto pode nascer/ficar mudo e a voz some.
+    v.muted=self||!!p?.muted
+    const tryPlay=()=>{if(v.srcObject)v.play?.().catch(()=>{})}
+    tryPlay();window.addEventListener('pointerdown',tryPlay)
+    return ()=>window.removeEventListener('pointerdown',tryPlay)},[stream,self,p?.muted])
   const hasVid=stream?.getVideoTracks().length>0&&!camOff&&!p?.muted&&!p?.away
   // Foto/avatar (e o vídeo, quando a câmera está ligada) abre o mesmo
   // ProfileView da barra de amigos. Ações rápidas (seguir, presente,
@@ -250,17 +257,30 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   // Instala stream novo (entrada ou retry) sem sair da sala: mantém
   // trilha antiga do tipo que não veio, troca nas chamadas abertas
   // e religa p/ quem ainda não tinha essa trilha (renegociação).
+  // Sem mic real (permissão negada), entra uma faixa de áudio
+  // SILENCIOSA: atender/ligar com stream vazio gera SDP sem m-line
+  // de áudio e a pessoa não ouve NINGUÉM (nem quem tem mic). Com a
+  // faixa muda a chamada negocia sendrecv, ela ouve todo mundo e,
+  // ao liberar o mic, replaceTrack troca muda->real sem religar.
+  const silentTrack=()=>{try{const ac=new (window.AudioContext||window.webkitAudioContext)()
+      const dest=ac.createMediaStreamDestination(),o=ac.createOscillator(),g=ac.createGain()
+      g.gain.value=0;o.connect(g);g.connect(dest);o.start()
+      ;(R.current.acs??=[]).push(ac)
+      const t=dest.stream.getAudioTracks()[0];if(t)t.__dummy=true;return t||null}catch{return null}}
   const installLocal=(fresh,{turnOn=true}={})=>{const c=R.current,old=c.local
     const pick=kind=>fresh.getTracks().find(t=>t.kind===kind&&t.readyState==='live')
       ||old?.getTracks().find(t=>t.kind===kind&&t.readyState==='live')
-    const tracks=['audio','video'].map(pick).filter(Boolean)
+    let audio=pick('audio');const video=pick('video')
+    const realAudio=audio&&!audio.__dummy?audio:null
+    if(!realAudio&&mediaTypeRef.current!=='text')
+      audio=(audio?.__dummy?audio:null)||silentTrack()
+    const tracks=[audio,video].filter(Boolean)
     const stream=new MediaStream(tracks)
-    const audio=stream.getAudioTracks()[0],video=stream.getVideoTracks()[0]
-    if(turnOn){if(audio){audio.enabled=!mutedRef.current;setMic(!mutedRef.current)}
+    if(turnOn){if(realAudio){realAudio.enabled=!mutedRef.current;setMic(!mutedRef.current)}
       if(video){video.enabled=!mutedRef.current;setCam(!mutedRef.current)
         chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:!mutedRef.current}})}}
-    setHasMic(!!audio);setHasCam(!!video)
-    if(!audio)setMic(false);if(!video)setCam(false)
+    setHasMic(!!realAudio);setHasCam(!!video)
+    if(!realAudio)setMic(false);if(!video)setCam(false)
     c.local=stream;addStream(myPeer,stream)
     let needRecall=false
     Object.values(c.calls).forEach(call=>{const pc=call.peerConnection;if(!pc)return
@@ -269,7 +289,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         else{try{pc.addTrack(t,stream);needRecall=true}catch{}}})})
     // Trilha nova em chamada que nasceu sem ela: religa (PeerJS
     // renegocia) — a outra pessoa passa a ouvir/ver sem reentrar.
-    if(needRecall)setTimeout(()=>c.recallAll?.(),350)
+    if(needRecall)setTimeout(()=>c.recallAll?.(true),350)
     return stream}
   const retryMedia=async(want='full')=>{if(mediaBusy||mutedRef.current)return
     setMediaBusy(true)
@@ -309,7 +329,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     mediaTypeRef.current=type;setMediaType(type);applyMedia(type,false)
     say(`O dono mudou a sala para: ${mediaMeta(type).emoji} ${mediaMeta(type).label}`)}
 
-  useEffect(()=>{let dead=false;const c=R.current
+  useEffect(()=>{let dead=false;const c=R.current;sessaoChamada()
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.muted===p.new?.muted&&p.old?.away===p.new?.away&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
@@ -350,15 +370,37 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       // O stream local (mic/câmera) nunca é parado na recuperação.
       let joinedOnce=false
       const recallAt={}
+      c.dir??={};c.gotStream??={}
+      const healthy=call=>{if(!call)return false
+        const st=call.peerConnection?.iceConnectionState
+        return st==='connected'||st==='completed'||!!c.gotStream[call.peer]}
       const handle=(call,outgoing)=>{
         if(!call)return
         const old=c.calls[call.peer]
-        if(old&&old!==call){try{old.close()}catch{}} // chamada nova substitui a velha
-        c.calls[call.peer]=call
-        call.on('stream',s=>{addStream(call.peer,s);if(c.peer?.open)setConn(null)})
+        if(old&&old!==call){
+          // Chamada saudável NUNCA é derrubada por uma nova (recallAll
+          // ao voltar p/ a aba matava o áudio que estava funcionando).
+          if(healthy(old)){try{call.close()}catch{};return}
+          // Glare: os dois ligaram ao mesmo tempo. Quem tem o id
+          // menor mantém a sua chamada; o outro aceita a dele e
+          // fecha a própria. Sem isso, cada um fechava a chamada
+          // que o outro tinha atendido e ninguém ouvia ninguém.
+          if(!outgoing&&c.dir[call.peer]==='out'&&myPeer<call.peer){
+            try{call.close()}catch{};return}
+          try{old.close()}catch{}}
+        c.calls[call.peer]=call;c.dir[call.peer]=outgoing?'out':'in'
+        call.on('stream',s=>{c.gotStream[call.peer]=true
+          addStream(call.peer,s);if(c.peer?.open)setConn(null)})
         call.on('close',()=>{if(c.calls[call.peer]!==call)return
-          delete c.calls[call.peer]
-          setStreams(o=>{const n={...o};delete n[call.peer];return n})})
+          delete c.calls[call.peer];delete c.gotStream[call.peer]
+          setStreams(o=>{const n={...o};delete n[call.peer];return n})
+          // Chamada caiu com a pessoa ainda na sala: religa sozinho
+          // (id menor primeiro; o outro lado só como reserva).
+          if(dead||leftRef.current)return
+          const pid=call.peer
+          setTimeout(()=>{if(dead||leftRef.current||c.calls[pid])return
+            if(peopleRef.current.some(p=>p.peer_id===pid&&p.user_id!==me.id&&freshParticipant(p)))
+              recall(pid,true)},myPeer<pid?1200:6000)})
         call.on('error',()=>{})
         // ICE caiu p/ esta pessoa: religa só p/ ela (sem sair da sala)
         const pc=call.peerConnection
@@ -373,16 +415,17 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           const delay=st==='failed'?(myPeer<call.peer?600:4000):(myPeer<call.peer?6000:12000)
           setTimeout(()=>{if(dead||leftRef.current||c.calls[call.peer]!==call)return
             if(['connected','completed'].includes(pc.iceConnectionState))return
-            recall(call.peer)},delay)})}
-      const recall=peerId=>{
+            recall(call.peer,true)},delay)})}
+      const recall=(peerId,force=false)=>{
         if(!peerId||peerId===myPeer||dead||leftRef.current)return
+        if(!force&&healthy(c.calls[peerId]))return // já falando: não mexe
         const now=Date.now()
         if(now-(recallAt[peerId]||0)<3000)return // sem tempestade de religadas
         recallAt[peerId]=now
         handle(c.peer?.call(peerId,c.local),true)}
-      const callEveryone=()=>peopleRef.current
+      const callEveryone=force=>peopleRef.current
         .filter(p=>p.user_id!==me.id&&p.peer_id&&freshParticipant(p))
-        .forEach(p=>recall(p.peer_id))
+        .forEach(p=>recall(p.peer_id,force))
       c.peer=resilientPeer({id:myPeer,
         onCall:call=>{call.answer(c.local);handle(call)},
         onStatus:st=>{if(!dead)setConn(st)},
@@ -393,7 +436,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
             if(!await joinRow())return}
           else await loadPeople() // recuperação: lista fresca antes de religar
           callEveryone()}})
-      c.recallAll=()=>{c.peer?.kick();callEveryone()}
+      c.recallAll=force=>{c.peer?.kick();callEveryone(force)}
     })()
     supabase.auth.getSession().then(({data})=>tokenRef.current=data.session?.access_token||null)
     // Presença em segundo plano: trocar de aba/app NÃO sai da sala.
@@ -433,7 +476,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           t.enabled=old?old.enabled:true})
         installLocal(fresh,{turnOn:false})}catch(e){
         setMediaIssue(mediaIssueFor(e,{audio:true,video:mediaTypeRef.current!=='audio'}))}}
-    const onReturn=()=>{if(leftRef.current)return;beat();loadPeople()
+    const onReturn=()=>{if(leftRef.current)return;sessaoChamada();beat();loadPeople()
       ;(c.acs||[]).forEach(ac=>ac.resume?.().catch(()=>{}))
       document.querySelectorAll('video').forEach(v=>v.play?.().catch(()=>{}))
       reviveMedia();c.recallAll?.()}
@@ -450,7 +493,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
       if(!leftRef.current){say(`${me.display_name} saiu da sala`);bye()}
       // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
-      c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
+      sessaoAmbiente(true);c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs,botMsgs])
   useEffect(()=>{if(canMod)loadBans()},[mine?.role])
@@ -481,7 +524,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         if(sender)sender.replaceTrack(tr).catch(()=>{})
         else if(tr){try{pc.addTrack(tr,c.local);needRecall=true}catch{}}})
       put(t);addStream(myPeer,s)
-      if(needRecall)setTimeout(()=>c.recallAll?.(),350)
+      if(needRecall)setTimeout(()=>c.recallAll?.(true),350)
       t.onended=()=>{const orig=c.local.getVideoTracks()[0];if(orig)put(orig);setStreams(o=>({...o,[myPeer]:c.local}))}}
     catch(e){setMediaIssue({action:'share',kind:'denied',
         title:'Tela não compartilhada',
