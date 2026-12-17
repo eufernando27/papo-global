@@ -4,6 +4,7 @@ import {Gamepad2,X,Trophy,RotateCcw,Flag,Users,User,Send} from 'lucide-react'
 import {WORDS,shuffle,pickWords,scrambleWord,norm} from '../lib/words'
 import {earnCoins,completeMission} from '../lib/coins'
 import SoloGame,{SOLO_GAMES} from './SoloGames'
+import PartyGames,{PARTY_GAMES} from './PartyGames'
 
 // Jogos de inglês dentro da sala.
 // - Grupo: só o dono inicia/encerra; ele é o anfitrião (valida respostas
@@ -26,7 +27,8 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
   const disabledRef=useRef(disabled);disabledRef.current=disabled
   useEffect(()=>{if(disabled){setOpen(false);setSoloNew(null)}},[disabled])
   const [open,setOpen]=useState(false),[game,setGame]=useState(null),[now,setNow]=useState(Date.now())
-  const [guess,setGuess]=useState(''),[level,setLevel]=useState(0),[soloNew,setSoloNew]=useState(null)
+  const [guess,setGuess]=useState(''),[level,setLevel]=useState(0),[soloNew,setSoloNew]=useState(null),[partyActive,setPartyActive]=useState(false)
+  const partyRef=useRef(null)
   const gameRef=useRef(null),secretRef=useRef(null),peopleRef=useRef(people),seenRef=useRef(null),rewardedRef=useRef(new Set())
   peopleRef.current=people
   const isHost=game&&(game.mode==='solo'||isOwner)
@@ -140,6 +142,17 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     if(won)await earnCoins('game_win',ref)
     completeMission('play_game')}
 
+  // Moedas dos jogos de festa em grupo: mesmo fluxo/tetos.
+  const finishParty=async g=>{
+    if(!g.players?.some(p=>p.id===me.id))return // espectador não ganha moeda
+    const ref=`${g.type}:${g.id}`
+    const top=Object.entries(g.scores).sort((a,b)=>b[1].pts-a[1].pts)[0]
+    const won=top&&top[0]===me.id&&top[1].pts>0
+      &&!(g.type==='connect4'&&g.q.draw)
+    await earnCoins('game_finish',ref)
+    if(won)await earnCoins('game_win',ref)
+    completeMission('play_game')}
+
   // ---------- broadcast do grupo ----------
   // Games monta antes do efeito da sala criar o canal: aguarda ele existir.
   useEffect(()=>{let iv
@@ -174,7 +187,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
 
   return <>
     <button onClick={()=>!disabled&&setOpen(!open)} disabled={disabled} title={disabled?'Silenciado pelo moderador':'Jogos de inglês'}
-      className={`relative rounded-full p-3 ${game?'bg-fuchsia-600 animate-pulse':'bg-white/10 hover:bg-white/20'} ${disabled?'opacity-50 cursor-not-allowed':''}`}>
+      className={`relative rounded-full p-3 ${game||partyActive?'bg-fuchsia-600 animate-pulse':'bg-white/10 hover:bg-white/20'} ${disabled?'opacity-50 cursor-not-allowed':''}`}>
       <Gamepad2/></button>
     {open&&createPortal(<div className="fixed inset-0 z-[90] flex items-stretch sm:items-center justify-center bg-black/70 backdrop-blur-sm"
       style={{height:'100dvh',paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)'}}
@@ -224,6 +237,19 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
                 <Users size={15}/>Jogar em grupo</button>
               :<p className="text-xs text-gray-500 text-center">👑 Só o dono da sala inicia este jogo</p>}
           </div>)}
+          {PARTY_GAMES.map(gm=>{const inRoom=people.filter(p=>!p.muted).length
+            const enough=inRoom>=gm.min
+            return <div key={gm.id} className="rounded-2xl bg-white/5 border border-fuchsia-400/20 p-3 space-y-2">
+            <b>{gm.emoji} {gm.label}</b>
+            <p className="text-xs text-gray-400">{gm.desc}</p>
+            {isOwner
+              ?<button disabled={!enough} onClick={()=>{setOpen(false);partyRef.current?.start(gm.id)}}
+                className="w-full neon text-white rounded-xl py-2 text-sm font-bold flex items-center justify-center gap-1 disabled:opacity-50">
+                <Users size={15}/>{enough?'Jogar em grupo'
+                  :`Precisa de ${gm.min}+ pessoas na sala (agora: ${inRoom})`}</button>
+              :<p className="text-xs text-gray-500 text-center">👑 Só o dono da sala inicia este jogo
+                  {enough?'':` · precisa de ${gm.min}+ pessoas`}</p>}
+          </div>})}
           <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +8 moedas; vencer, +15 a mais!</p>
         </>}
 
@@ -318,5 +344,9 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
         </div>
       </div>
     </div>,document.body)}
+    <PartyGames ref={partyRef} channelRef={channelRef} me={me} isOwner={isOwner}
+      people={people} disabled={disabled}
+      soloActive={!!soloNew||game?.mode==='solo'}
+      onActiveChange={setPartyActive} onFinish={finishParty}/>
   </>
 }
