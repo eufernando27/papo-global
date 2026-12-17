@@ -35,7 +35,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
   const nameBtn=(cls='')=><button onClick={open} title="Ver perfil" className={`truncate ${nickFx(p?.profiles)} ${cls}`}>{p?.profiles?.display_name}</button>
   const frame=speaking?'ring-4 ring-emerald-400':ultraActive(p?.profiles)?'border border-fuchsia-400':vipActive(p?.profiles)?'border border-amber-400':''
 
-  if(variant==='bubbles')return <div className="w-[88px] flex flex-col items-center text-center gap-1">
+  if(variant==='bubbles')return <div className="w-[132px] flex flex-col items-center text-center gap-1">
     <button type="button" onClick={open} title={label} aria-label={label}
       className={`relative w-[72px] h-[72px] rounded-full overflow-hidden shrink-0 cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300 ${speaking?'ring-4 ring-emerald-400':''}`}>
       <video ref={r} autoPlay playsInline muted={self} className={`absolute inset-0 w-full h-full object-cover ${hasVid?'':'hidden'}`}/>
@@ -57,7 +57,7 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
         {self&&<span className="text-[11px] text-gray-400">(você)</span>}</div>
       <div className="mt-1"><WatchChip p={p} compact watching={watching} onWatch={onWatch}/></div>
     </div>
-    {tag&&<div className="flex items-center flex-wrap justify-end shrink-0">{tag}</div>}
+    {tag&&<div className="flex items-center flex-wrap justify-end shrink max-w-[52%] sm:max-w-none">{tag}</div>}
   </div>
 
   // grid (quadradinhos), spot (destaque) e strip (faixa do destaque):
@@ -69,7 +69,9 @@ function Tile({p,stream,self,speaking,camOff,tag,onProfile,onWatch,watching,vari
       className="rounded-full cursor-pointer transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-300">
       <Avatar p={p?.profiles} size={avatarSize} speaking={speaking}/></button>}
     <WatchChip p={p} watching={watching} onWatch={onWatch}/>
-    <div className="absolute bottom-1 left-1.5 max-w-[calc(100%-12px)] text-xs bg-black/60 rounded px-2 py-0.5 flex flex-wrap gap-x-1 gap-y-0.5 items-center">{nameBtn('max-w-[130px]')}{badges}{tag}</div></div>
+    <div className="absolute bottom-1 left-1 right-1 flex flex-col items-start gap-1">
+      <div className="max-w-full text-xs bg-black/70 rounded-lg px-2 py-1 flex gap-x-1 items-center">{nameBtn('max-w-[160px]')}{badges}</div>
+      {tag}</div></div>
 }
 
 export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef}){
@@ -89,6 +91,18 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const [msgs,setMsgs]=useState([]),[txt,setTxt]=useState(''),[emo,setEmo]=useState(false),[mic,setMic]=useState(true),[cam,setCam]=useState(true),[err,setErr]=useState(''),[conn,setConn]=useState(null)
   const [myPeer]=useState(()=>me.id+'-'+Math.random().toString(36).slice(2,8))
   const R=useRef({calls:{},stops:[]}),joined=useRef(false),chRef=useRef(),endRef=useRef(),tokenRef=useRef(null),leftRef=useRef(false),forcedRef=useRef(false),mediaTypeRef=useRef(room.media_type||'all'),peopleRef=useRef([]),knownRef=useRef(null)
+  // Chat sem histórico: quem entra NÃO vê o que foi dito antes de
+  // entrar (pega a conversa no meio e interage p/ saber). O corte é
+  // o joined_at desta sessão (hora do servidor, devolvida no upsert
+  // de entrada). Mensagem que chega antes de o corte ser conhecido
+  // fica em espera e só entra se for de depois da entrada. A policy
+  // m_sel no banco impõe a mesma regra via API/Realtime.
+  const joinedAtRef=useRef(null),pendingMsgsRef=useRef([])
+  const acceptMsg=m=>{setMsgs(list=>list.some(x=>x.id===m.id)?list:[...list,m])
+    if(m.user_id!==me.id&&!m.system)somMensagem()}
+  const setJoinCutoff=iso=>{joinedAtRef.current=iso
+    const pending=pendingMsgsRef.current;pendingMsgsRef.current=[]
+    pending.filter(m=>m.created_at>=iso).forEach(acceptMsg)}
   const mine=people.find(p=>p.user_id===me.id),canMod=['owner','coowner'].includes(mine?.role),isOwner=room.owner_id===me.id
 
   const say=content=>supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content,system:true})
@@ -147,8 +161,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     const ch=supabase.channel('room-'+room.id,{config:{broadcast:{self:true}}})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_participants',filter:`room_id=eq.${room.id}`},p=>{if(p.eventType==='UPDATE'&&p.old?.peer_id===p.new?.peer_id&&p.old?.role===p.new?.role&&p.old?.youtube_id===p.new?.youtube_id&&p.old?.youtube_started_at===p.new?.youtube_started_at)return;loadPeople()})
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`room_id=eq.${room.id}`},p=>{
-        setMsgs(m=>m.some(x=>x.id===p.new.id)?m:[...m,p.new])
-        if(p.new.user_id!==me.id&&!p.new.system)somMensagem()})
+        // Só mensagem de depois da minha entrada nesta sessão.
+        if(!joinedAtRef.current){pendingMsgsRef.current.push(p.new);return}
+        if(p.new.created_at>=joinedAtRef.current)acceptMsg(p.new)})
       .on('postgres_changes',{event:'*',schema:'public',table:'room_bans',filter:`room_id=eq.${room.id}`},p=>{
         if(p.new?.user_id===me.id&&(p.eventType==='INSERT'||p.eventType==='UPDATE'))forcedLeave(p.new)
         loadBans()})
@@ -161,12 +176,17 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           mediaTypeRef.current=p.new.media_type;setMediaType(p.new.media_type)
           if(p.new.owner_id!==me.id)applyMedia(p.new.media_type)}})
       .subscribe();chRef.current=ch
-    supabase.from('messages').select('*').eq('room_id',room.id).order('created_at',{ascending:false}).limit(50).then(({data})=>setMsgs((data||[]).reverse()))
+    // Sem busca de histórico: o chat começa vazio p/ quem entra e só
+    // recebe, via Realtime, o que for dito depois da entrada.
     ;(async()=>{
       const type=mediaTypeRef.current
-      const joinRow=async()=>{const {error:joinErr}=await supabase.from('room_participants')
+      const joinRow=async()=>{const {data:joinData,error:joinErr}=await supabase.from('room_participants')
           .upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
+          .select('joined_at').single()
         if(joinErr){forcedRef.current=true;leftRef.current=true;alert('🚫 '+joinErr.message);onLeave();return false}
+        // Corte do chat = joined_at desta sessão (trigger no banco
+        // renova quando o peer muda, ou seja, a cada nova entrada).
+        setJoinCutoff(joinData?.joined_at||new Date().toISOString())
         somEntrarSala();loadBans();await loadPeople();say(`${me.display_name} entrou na sala`);completeMission('join_room');return true}
       if(type==='text'){c.local=new MediaStream();setMic(false);setCam(false);await joinRow();return}
       let local
@@ -236,9 +256,13 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       deleteParticipantKeepalive(room.id,me.id,tokenRef.current)}
     const onVis=()=>{if(document.visibilityState==='visible'){beat();loadPeople();c.recallAll?.()}}
     const onShow=e=>{if(e.persisted&&leftRef.current){leftRef.current=false // voltou do bfcache: entra de novo
+      // Nova entrada = chat do zero, sem o que foi dito na ausência.
+      joinedAtRef.current=null;pendingMsgsRef.current=[];setMsgs([])
       supabase.from('room_participants').upsert({room_id:room.id,user_id:me.id,peer_id:myPeer,
         role:room.owner_id===me.id?'owner':'member',last_seen:new Date().toISOString(),
-        youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0}).then(loadPeople)}}
+        youtube_id:null,youtube_started_at:null,youtube_title:null,youtube_offset:0})
+        .select('joined_at').single()
+        .then(({data})=>{setJoinCutoff(data?.joined_at||new Date().toISOString());loadPeople()})}}
     const onOnline=()=>c.recallAll?.()
     window.addEventListener('online',onOnline)
     window.addEventListener('pagehide',bye);window.addEventListener('beforeunload',bye)
@@ -301,20 +325,47 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const muteP=p=>chRef.current?.send({type:'broadcast',event:'mute',payload:{target:p.user_id}})
   const mentions=s=>s.split(/(@\S+)/g).map((x,i)=>x.startsWith('@')?<span key={i} className="text-cyan-300 font-semibold">{x}</span>:x)
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
-  // Botõezinhos de cada pessoa (seguir/presente/moderação) — iguais em
-  // todos os layouts, só muda onde o Tile encaixa.
-  const personTag=p=>p.user_id!==me.id&&<span className="flex items-center gap-1 ml-0.5">
-    <FollowButton meId={me.id} userId={p.user_id} compact/>
-    <button title={`Enviar presente para ${p.profiles?.display_name||''} 🎁`} onClick={()=>setGiftTo({id:p.user_id,...p.profiles})}>🎁</button>
-    {canMod&&mediaType!=='text'&&<><button title="Mutar" onClick={()=>muteP(p)}><VolumeX size={13}/></button>
-      {mine?.role==='owner'&&p.role==='member'&&<button title="Promover" onClick={()=>promote(p)}><Crown size={13}/></button>}</>}
-    {isOwner&&p.role!=='owner'&&<><button title="Remover por 10 min" onClick={()=>moderate(p,'kick')}><UserX size={13} className="text-amber-400"/></button>
-      <button title="Banir para sempre" onClick={()=>moderate(p,'ban')}><Ban size={13} className="text-red-400"/></button></>}</span>
+  // Botões de cada pessoa (seguir/presente/moderação) — iguais em
+  // todos os layouts, só muda onde o Tile encaixa. Grandes p/ tocar
+  // no celular (~42x46px, ícone + nome embaixo); na faixa do
+  // destaque (strip) vão só com ícone, mas ainda com 36px de alvo.
+  const personTag=(p,variant)=>{if(p.user_id===me.id)return null
+    const dense=variant==='strip'
+    const act=(label,title,onClick,cls,icon)=><button key={label} type="button"
+      title={title} aria-label={title} onClick={onClick}
+      className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border backdrop-blur transition active:scale-95 focus:outline-none focus:ring-2 focus:ring-cyan-300 ${dense?'h-9 w-9':'min-w-[42px] h-[46px] px-0.5'} ${cls}`}>
+      {icon}{!dense&&<span className="text-[9px] font-bold leading-none">{label}</span>}</button>
+    return <span className="flex flex-wrap items-center gap-1">
+      <FollowButton meId={me.id} userId={p.user_id} compact dense={dense}/>
+      {act('Presente',`Enviar presente para ${p.profiles?.display_name||''} 🎁`,
+        ()=>setGiftTo({id:p.user_id,...p.profiles}),
+        'bg-fuchsia-500/30 border-fuchsia-300/50 text-white hover:bg-fuchsia-500/45',
+        <span className="text-[19px] leading-none">🎁</span>)}
+      {canMod&&mediaType!=='text'&&act('Mutar',`Mutar ${p.profiles?.display_name||''}`,
+        ()=>muteP(p),
+        'bg-slate-500/35 border-white/30 text-white hover:bg-slate-500/55',
+        <VolumeX size={19}/>)}
+      {canMod&&mediaType!=='text'&&mine?.role==='owner'&&p.role==='member'&&
+        act('Promover',`Promover ${p.profiles?.display_name||''} a co-dono`,
+          ()=>promote(p),
+          'bg-cyan-500/25 border-cyan-300/50 text-cyan-100 hover:bg-cyan-500/40',
+          <Crown size={19}/>)}
+      {isOwner&&p.role!=='owner'&&act('Remover',
+        `Remover ${p.profiles?.display_name||''} da sala por 10 minutos`,
+        ()=>moderate(p,'kick'),
+        'bg-amber-500/25 border-amber-300/60 text-amber-100 hover:bg-amber-500/40',
+        <UserX size={19}/>)}
+      {isOwner&&p.role!=='owner'&&act('Banir',
+        `Banir ${p.profiles?.display_name||''} desta sala para sempre`,
+        ()=>moderate(p,'ban'),
+        'bg-red-500/30 border-red-300/60 text-red-100 hover:bg-red-500/45',
+        <Ban size={19}/>)}
+    </span>}
   const tileFor=(p,variant,avatarSize)=><Tile key={p.user_id} p={p} stream={streams[p.peer_id]}
     self={p.user_id===me.id} speaking={speaking[p.peer_id]}
     camOff={mediaType==='audio'||mediaType==='text'||camOff[p.peer_id]}
     onProfile={onProfile} watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}
-    variant={variant} avatarSize={avatarSize} tag={personTag(p)}/>
+    variant={variant} avatarSize={avatarSize} tag={personTag(p,variant)}/>
   // Quadradinhos: colunas/linhas pela quantidade p/ caber todo mundo
   // na tela sem rolar (2→2 col, 4→2, 6→3, 9→3, 12→4, 16→4, 20→5…).
   const n=people.length
@@ -351,7 +402,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         <div className="flex-1 min-h-0">{tileFor(featured,'spot',110)}</div>
         {n>1&&<div className="shrink-0 flex gap-2 overflow-x-auto pb-1">
           {people.filter(p=>p.user_id!==featured.user_id).map(p=>
-            <div key={p.user_id} className="w-32 sm:w-40 h-20 sm:h-24 shrink-0">{tileFor(p,'strip',44)}</div>)}
+            <div key={p.user_id} className="w-44 sm:w-52 h-28 sm:h-32 shrink-0">{tileFor(p,'strip',44)}</div>)}
         </div>}
       </div>}
       <div className="relative flex flex-wrap justify-center gap-2 sm:gap-3 pt-3">
