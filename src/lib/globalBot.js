@@ -25,7 +25,10 @@ export const speakBot=(text,{force=false}={})=>{
   try{
     if(!window.speechSynthesis)return false
     if(somMudo()||(!force&&!botVoiceOn()))return false
-    try{if(navigator.audioSession&&navigator.audioSession.type!=='ambient')
+    // Não rebaixa a sessão de uma chamada em andamento (ambient
+    // silenciaria a voz da sala no iOS); fora de chamada, ambient.
+    try{if(navigator.audioSession&&navigator.audioSession.type!=='ambient'
+      &&navigator.audioSession.type!=='play-and-record')
       navigator.audioSession.type='ambient'}catch{}
     const u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu,''))
     u.lang='en-US';u.rate=0.92;u.pitch=1.05

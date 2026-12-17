@@ -18,9 +18,19 @@ const KEY='pg-som-mudo'
 export const somMudo=()=>{try{return localStorage.getItem(KEY)==='1'}catch{return false}}
 export const setSomMudo=v=>{try{localStorage.setItem(KEY,v?'1':'0')}catch{}}
 
-function sessaoAmbiente(){
-  try{if(navigator.audioSession&&navigator.audioSession.type!=='ambient')
-    navigator.audioSession.type='ambient'}catch{}
+// Sessão "ambient" respeita o silencioso — mas NUNCA pode rebaixar
+// uma chamada de voz em andamento: no iOS, ambient silencia o áudio
+// da sala (WebRTC) com a chavinha e tira a sessão de gravação.
+// Dentro da sala quem manda é sessaoChamada() (play-and-record).
+export function sessaoAmbiente(force=false){
+  try{if(!navigator.audioSession)return
+    if(navigator.audioSession.type==='play-and-record'&&!force)return
+    if(navigator.audioSession.type!=='ambient')
+      navigator.audioSession.type='ambient'}catch{}
+}
+export function sessaoChamada(){
+  try{if(navigator.audioSession&&navigator.audioSession.type!=='play-and-record')
+    navigator.audioSession.type='play-and-record'}catch{}
 }
 function garantirCtx(){
   try{
