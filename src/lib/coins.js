@@ -113,7 +113,24 @@ export const earnCoins=async(reason,ref)=>{
   return data
 }
 
-// Resgatar missão (manual na carteira ou automática ao fazer a ação).
+// Missão concluída: só MARCA no servidor, NÃO credita moedas.
+// A pessoa precisa resgatar manualmente na carteira no mesmo dia;
+// se esquecer, a recompensa expira à meia-noite (SP). A notificação
+// é clicável e abre a carteira (App escuta 'mission-completed').
+export const completeMission=async key=>{
+  const {data,error}=await supabase.rpc('complete_mission',{p_key:key})
+  if(error||!data)return null
+  if(data.completed){
+    const m=MISSIONS.find(x=>x.key===key)
+    window.dispatchEvent(new CustomEvent('mission-completed',
+      {detail:{key,amount:data.amount,
+        missions_claimable:data.missions_claimable,
+        text:`✅ Missão concluída! Resgate +${data.amount} 🪙 na carteira — só hoje!`}}))
+  }
+  return data
+}
+
+// Resgatar missão: SOMENTE clique manual na carteira (credita 1x).
 export const claimMission=async(key,{quiet=false}={})=>{
   const {data,error}=await supabase.rpc('claim_mission',{p_key:key})
   if(error||!data)return null
