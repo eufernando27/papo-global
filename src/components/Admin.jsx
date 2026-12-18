@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {X,Megaphone,Users,Trash2,Copy} from 'lucide-react'
+import {X,Megaphone,Trash2,Copy,ChevronDown,Search} from 'lucide-react'
 import {supabase,vipActive,ultraActive,nickFx} from '../lib/supabase'
 import {WITHDRAW_STATUS,fmtBRL} from '../lib/coins'
 import Avatar from './Avatar'
@@ -37,6 +37,7 @@ export function AdminPanel({me,online,onClose,onProfile}){
   const [msg,setMsg]=useState(''),[history,setHistory]=useState([]),[busy,setBusy]=useState(false),[err,setErr]=useState('')
   const [wds,setWds]=useState([]),[wdBusy,setWdBusy]=useState(0),[copied,setCopied]=useState(0)
   const [arrivals,setArrivals]=useState([])
+  const [showOnline,setShowOnline]=useState(false),[onlineQ,setOnlineQ]=useState('')
   const load=async()=>{const {data}=await supabase.from('site_shouts').select('*')
     .order('created_at',{ascending:false}).limit(20);setHistory(data||[])}
   const loadWds=async()=>{const {data}=await supabase.rpc('admin_list_withdrawals')
@@ -74,22 +75,44 @@ export function AdminPanel({me,online,onClose,onProfile}){
     <div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-auto">
       <div className="flex justify-between items-center"><h2 className="text-xl font-bold">🛠️ Painel Admin</h2>
         <button onClick={onClose}><X/></button></div>
-      <div className="rounded-2xl border border-cyan-400/30 p-4 space-y-2">
-        <p className="font-bold flex items-center gap-2"><Users size={18} className="text-cyan-300"/>
-          {online.length} {online.length===1?'pessoa conectada':'pessoas conectadas'} agora</p>
-        <div className="space-y-1.5 max-h-44 overflow-auto">
-          {online.map(p=><div key={p.id} className="flex items-center gap-2 text-sm">
-            <button onClick={()=>onProfile?.(p)} title="Ver perfil" className="flex items-center gap-2">
-              <Avatar p={p} size={28}/>
-              <span className={nickFx(p)}>{p.display_name}</span>
-            </button>
-            {ultraActive(p)?<span className="text-fuchsia-300 text-xs font-bold">💎 ULTRA</span>
-              :vipActive(p)&&<span className="text-amber-400 text-xs">★ VIP</span>}
-            {p.is_admin&&<span className="text-cyan-300 text-xs font-bold">👑 DONO</span>}
-          </div>)}
+      {(()=>{const ultras=online.filter(ultraActive).length
+        const vips=online.filter(p=>!ultraActive(p)&&vipActive(p)).length
+        const q=onlineQ.trim().toLowerCase()
+        const list=q?online.filter(p=>(p.display_name||'').toLowerCase().includes(q)):online
+        return <div className="rounded-2xl border border-cyan-400/30">
+        <button onClick={()=>setShowOnline(v=>!v)} aria-expanded={showOnline}
+          className="w-full flex items-center gap-2 p-4 text-left">
+          <span className="relative flex h-2.5 w-2.5 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"/>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"/></span>
+          <span className="font-bold">🟢 {online.length} {online.length===1?'pessoa online':'pessoas online'}</span>
+          {(ultras>0||vips>0)&&<span className="text-xs text-gray-400">
+            {ultras>0&&<span className="text-fuchsia-300 font-bold">💎 {ultras} Ultra</span>}
+            {ultras>0&&vips>0&&' · '}
+            {vips>0&&<span className="text-amber-400 font-bold">★ {vips} VIP</span>}</span>}
+          <ChevronDown size={18} className={`ml-auto shrink-0 text-gray-400 transition-transform ${showOnline?'rotate-180':''}`}/>
+        </button>
+        {showOnline&&<div className="px-4 pb-4 space-y-2">
+          {online.length>8&&<div className="relative">
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"/>
+            <input value={onlineQ} onChange={e=>setOnlineQ(e.target.value)}
+              placeholder="Buscar quem está online..."
+              className="w-full rounded-xl bg-white/5 border border-white/10 pl-9 pr-3 py-2 text-sm outline-none focus:border-cyan-400"/>
+          </div>}
+          <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-auto pr-0.5">
+            {list.map(p=><button key={p.id} onClick={()=>onProfile?.(p)} title="Ver perfil"
+              className="flex items-center gap-2 text-sm rounded-xl bg-white/5 hover:bg-white/10 px-2 py-1.5 min-w-0 text-left">
+              <Avatar p={p} size={26}/>
+              <span className={`truncate ${nickFx(p)}`}>{p.display_name}</span>
+              {p.is_admin?<span title="Dono" className="ml-auto shrink-0 text-xs">👑</span>
+                :ultraActive(p)?<span title="Ultra" className="ml-auto shrink-0 text-xs">💎</span>
+                :vipActive(p)&&<span title="VIP" className="ml-auto shrink-0 text-amber-400 text-xs">★</span>}
+            </button>)}
+          </div>
           {online.length===0&&<p className="text-sm text-gray-500">Ninguém online no momento.</p>}
-        </div>
-      </div>
+          {online.length>0&&list.length===0&&<p className="text-sm text-gray-500">Ninguém online com esse nome.</p>}
+        </div>}
+      </div>})()}
       <div className="rounded-2xl border border-cyan-400/30 p-4 space-y-2">
         <p className="font-bold">🌎 Chegadas na sala oficial
           {arrivals.some(a=>!a.seen_at)&&
