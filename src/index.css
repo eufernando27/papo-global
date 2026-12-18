@@ -66,3 +66,42 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 @keyframes gift-pop{0%,12%{transform:scale(.7);opacity:0}25%{transform:scale(1.06);opacity:1}35%,85%{transform:scale(1);opacity:1}100%{opacity:0}}
 .coin-toast{animation:coin-toast .35s cubic-bezier(.2,1.6,.4,1) both}
 @keyframes coin-toast{from{transform:translateY(16px) scale(.92);opacity:0}to{transform:none;opacity:1}}
+
+/* Celular deitado (paisagem, pouca altura): nada pode sumir.
+   Cabeçalho numa linha só (rola p/ lado se precisar), sala vira
+   palco + chat lado a lado (chat não come 256px da altura),
+   controles compactos e jogos roláveis dentro da tela. */
+@media (orientation:landscape) and (max-height:500px){
+  .app-header{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;
+    padding:.35rem .5rem!important;gap:.35rem!important;scrollbar-width:none}
+  .app-header::-webkit-scrollbar{display:none}
+  .app-header>*{flex-shrink:0}
+  .app-header button{padding:.35rem .55rem!important}
+  .room-root{flex-direction:row!important}
+  .room-stage{padding:.5rem!important}
+  .room-title{margin-bottom:.3rem!important;font-size:.85rem;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .room-banner{margin-bottom:.3rem!important;padding:.35rem .6rem!important;
+    font-size:.78rem!important;max-height:34dvh;overflow-y:auto}
+  .room-banner-extra{display:none}
+  .room-grid{gap:.4rem!important}
+  .room-strip>div{width:9rem!important;height:5.25rem!important}
+  .room-controls{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;
+    justify-content:flex-start!important;padding-top:.45rem!important;
+    gap:.4rem!important;scrollbar-width:none}
+  .room-controls::-webkit-scrollbar{display:none}
+  .room-controls>button{flex-shrink:0;padding:.55rem!important}
+  .room-chat{width:min(300px,38vw)!important;height:auto!important;
+    flex-shrink:0;padding:.5rem!important}
+  .games-panel{max-width:min(96vw,56rem)!important;height:100%!important;
+    max-height:100dvh!important}
+  .games-head{padding:.45rem 1rem!important}
+  .games-head h2{font-size:1rem!important}
+  .games-body{padding:.75rem 1rem!important}
+  .games-body>*+*{margin-top:.6rem!important}
+  .draw-board{max-height:54dvh;width:auto!important;max-width:100%;
+    margin-inline:auto;display:block}
+  .lobby-root{padding:.6rem!important}
+  .lobby-root>*+*{margin-top:.6rem!important}
+  .lobby-cover{height:5rem!important}
+}

@@ -153,7 +153,7 @@ export default function App(){
   // Barra superior: visível também dentro da sala (compacta no
   // celular). Painéis abrem por cima sem sair; Club/Loja/Café saem.
   const tab=on=>`rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
-  const headerEl=<header className="sticky top-0 z-30 glass px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap shrink-0">
+  const headerEl=<header className="app-header sticky top-0 z-30 glass px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap shrink-0">
       <button onClick={openSalas} title="Papo Global — ver as salas"
         className="flex items-center gap-2 mr-auto">
         <Logo size={32}/><span className="hidden min-[480px]:inline text-lg sm:text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</span></button>
@@ -186,12 +186,12 @@ export default function App(){
     {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={switchRoom}/>}
     {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
     {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openShop={openCafe} openClub={goClub}/>}</>
-  if(room&&me)return <div className="h-screen flex flex-col">{headerEl}
+  if(room&&me)return <div className="h-[100dvh] flex flex-col">{headerEl}
     <div className="flex-1 min-h-0">
       <Room key={room.id} room={room} me={me} unreadTotal={unreadTotal}
         onProfile={openProfile} onLeave={()=>setRoom(null)} leaveRef={leaveRoomRef}/>
     </div>{modalsEl}</div>
-  return <div className="min-h-screen">
+  return <div className="min-h-[100dvh]">
     {headerEl}
     {isGuest&&<div className="px-4 pt-4 max-w-6xl mx-auto"><div className="glass rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap text-sm">
       <span>👀 <b>Modo visitante:</b> você pode ver as salas, lives e quem está online. Para conversar por voz e vídeo, crie sua conta grátis.</span>
