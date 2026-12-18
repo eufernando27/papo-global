@@ -9,6 +9,7 @@ import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {completeMission,coinToast} from '../lib/coins'
 import {BOT_PERSON,botScript,speakBot,stopBotVoice,botVoiceOn,setBotVoice,initBotVoice,botVoiceSupported,encontroText} from '../lib/globalBot'
+import {createBotSession,botOpening,botReply} from '../lib/globalBrain'
 import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo,sessaoChamada,sessaoAmbiente} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
@@ -101,10 +102,20 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   // mostra o botão grande "🔊 Ouvir o Global" p/ liberar com 1 toque.
   const [botHeard,setBotHeard]=useState(false),[botSpeaking,setBotSpeaking]=useState(false)
   const botStepRef=useRef(-1),missionSetRef=useRef(new Set()),botTimersRef=useRef([]),botMsgsRef=useRef([])
+  // Conversa por voz com o Global 🎙️: ouvir (reconhecimento en-US)
+  // -> cérebro -> falar (TTS en-US) -> ouvir de novo, até parar.
+  // Estados: off | listening | thinking | speaking | tap (iOS pede
+  // um toque p/ ouvir de novo) | text (sem reconhecimento: escreve
+  // no chat e ele responde falando).
+  const [voiceState,setVoiceState]=useState('off')
+  const [interim,setInterim]=useState(''),[voiceError,setVoiceError]=useState('')
+  const brainRef=useRef(null),recogRef=useRef(null),voiceOnRef=useRef(false)
+  const voiceGenRef=useRef(0),noSpeechRef=useRef(0),textModeRef=useRef(false)
+  const voiceStopRef=useRef(null),speakResolveRef=useRef(null)
   const speakAsBot=(content,opts={})=>speakBot(content,{...opts,
-    onStart:()=>{setBotHeard(true);setBotSpeaking(true)},
-    onEnd:()=>setBotSpeaking(false),
-    onError:()=>setBotSpeaking(false)})
+    onStart:()=>{setBotHeard(true);setBotSpeaking(true);opts.onStart?.()},
+    onEnd:()=>{setBotSpeaking(false);opts.onEnd?.()},
+    onError:e=>{setBotSpeaking(false);opts.onError?.(e)}})
   const botSay=(content,{speak=true}={})=>{
     const msg={id:'bot-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
       bot:true,content,created_at:new Date().toISOString()}
@@ -115,10 +126,10 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     botStepRef.current=0
     const script=botScript(me)
     if(immediate)botSay(script.greeting)
-    else botTimersRef.current.push(setTimeout(()=>botSay(script.greeting),1200))
+    else botTimersRef.current.push(setTimeout(()=>{if(!voiceOnRef.current)botSay(script.greeting)},1200))
     // Um empurrãozinho gentil se a pessoa travar (só 1x, sem spam).
     botTimersRef.current.push(setTimeout(()=>{
-      if(botStepRef.current===0&&script.nudge)botSay(script.nudge)},90000))}
+      if(botStepRef.current===0&&script.nudge&&!voiceOnRef.current)botSay(script.nudge)},90000))}
   // Toque em "🔊 Ouvir o Global": é o gesto que o iPhone exige.
   // Liga a voz do bot (e desmuta o site, se estava mudo — foi a
   // pessoa que pediu p/ ouvir) e fala a última mensagem dele, ou a
@@ -130,7 +141,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     if(last)speakAsBot(last.content,{force:true})
     else startBot(true)}
   useEffect(()=>{if(official)initBotVoice()},[official])
-  const botAdvance=()=>{if(!official||botStepRef.current<0||botStepRef.current>2)return
+  const botAdvance=()=>{if(!official||voiceOnRef.current||botStepRef.current<0||botStepRef.current>2)return
     const script=botScript(me);botStepRef.current+=1
     const next=botStepRef.current<=2?script.questions[botStepRef.current-1]:script.done
     botTimersRef.current.push(setTimeout(()=>botSay(next),700))}
@@ -509,7 +520,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     window.addEventListener('pagehide',onHide);window.addEventListener('beforeunload',onHide)
     window.addEventListener('pageshow',onShow);document.addEventListener('visibilitychange',onVis)
     return()=>{dead=true;hbWorker?.terminate();clearInterval(hbTimer)
-      stopBotVoice();botTimersRef.current.forEach(clearTimeout)
+      voiceStopRef.current?.();stopBotVoice();botTimersRef.current.forEach(clearTimeout)
       window.removeEventListener('online',onOnline)
       window.removeEventListener('pagehide',onHide);window.removeEventListener('beforeunload',onHide)
       window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVis)
@@ -517,10 +528,10 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       // sala vazia apaga só após 1 min (empty_since + cleanup no lobby)
       sessaoAmbiente(true);c.stops.forEach(f=>f());c.peer?.destroy();Object.values(c.calls).forEach(x=>{try{x.close()}catch{}});c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
-  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs,botMsgs])
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs,botMsgs,interim])
   useEffect(()=>{if(canMod)loadBans()},[mine?.role])
   useEffect(()=>{if(iAmMuted===mutedRef.current)return;mutedRef.current=iAmMuted
-    if(iAmMuted){R.current.local?.getTracks().forEach(t=>t.enabled=false);R.current.shareTrack?.stop()
+    if(iAmMuted){voiceStopRef.current?.();R.current.local?.getTracks().forEach(t=>t.enabled=false);R.current.shareTrack?.stop()
       setMic(false);setCam(false);setEmo(false);setGiftTo(null);setYtOpen(false)
       chRef.current?.send({type:'broadcast',event:'cam',payload:{peer:myPeer,on:false}})}
     else if(joined.current)setErr('🔊 Você foi desmutado pelo moderador — toque no microfone para voltar a falar.')},[iAmMuted])
@@ -551,15 +562,21 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     catch(e){setMediaIssue({action:'share',kind:'denied',
         title:'Tela não compartilhada',
         detail:'Você cancelou ou o navegador negou. Toque em “Tentar de novo” e escolha a tela/janela para compartilhar.'})}}
+  const postUserMessage=async t=>{
+    if(official&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)&&!me.is_admin){
+      missionSetRef.current.add(t.toLowerCase())
+      const n=Math.min(3,missionSetRef.current.size);setMissionN(n)
+      if(n>=3)completeMission('arrival_talk')} // marca; resgate manual na carteira
+    const {error}=await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})
+    if(error){ // sem rede/banco: a fala aparece local mesmo assim
+      const msg={id:'me-'+Date.now(),mine:true,content:t,created_at:new Date().toISOString()}
+      botMsgsRef.current=[...botMsgsRef.current,msg];setBotMsgs(botMsgsRef.current)}
+    return !error}
   const send=async()=>{if(iAmMuted)return;const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
-    await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})
-    if(official&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)){
-      if(!me.is_admin){
-        missionSetRef.current.add(t.toLowerCase())
-        const n=Math.min(3,missionSetRef.current.size);setMissionN(n)
-        if(n>=3)completeMission('arrival_talk')} // marca; resgate manual na carteira
-      botAdvance()}}
-  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala();stopBotVoice()
+    await postUserMessage(t)
+    if(official&&voiceOnRef.current)handleBotTurn(t) // conversa: cérebro responde falando
+    else if(official&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t))botAdvance()}
+  const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala();voiceStopRef.current?.();stopBotVoice()
     if(official)coinToast(`${encontroText()} aqui na sala oficial. Não esquece de resgatar suas missões na carteira 🪙 — até amanhã! 🔥`)
     say(`${me.display_name} saiu da sala`)
     await supabase.from('room_participants').delete().eq('room_id',room.id).eq('user_id',me.id)
@@ -592,7 +609,131 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       .eq('room_id',room.id).eq('user_id',me.id)
     if(error)return alert(error.message)
     setYtOpen(false);loadPeople();say(`📺 ${me.display_name} parou o vídeo do YouTube`)}
-  const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)}
+  const toggleSom=()=>{const v=!mudo;setMudo(v);setSomMudo(v)
+    if(v){stopBotVoice();setBotSpeaking(false);speakResolveRef.current?.()}}
+  // ---------- Conversa por voz com o Global 🎙️ ----------
+  // Loop de turnos: ele fala -> escuta você (en-US) -> pensa ->
+  // responde falando -> escuta de novo. O reconhecimento pausa
+  // enquanto ele fala (senão ele ouve a própria voz = eco).
+  const recogCtor=()=>typeof window!=='undefined'
+    ?(window.SpeechRecognition||window.webkitSpeechRecognition):null
+  const stopRecog=()=>{const r=recogRef.current;recogRef.current=null
+    if(r){try{r.onresult=r.onend=r.onerror=r.onstart=null;r.abort()}catch{}}}
+  const speakBotPromise=text=>new Promise(resolve=>{
+    if(somMudo()||!botVoiceOn())return resolve(false)
+    let done=false
+    const finish=ok=>{if(done)return;done=true;clearTimeout(timer)
+      if(speakResolveRef.current===finish)speakResolveRef.current=null
+      resolve(ok)}
+    speakResolveRef.current=()=>finish(false)
+    // Rede de segurança: se o onend não vier (iOS), estima pela
+    // quantidade de palavras e segue o loop sem travar.
+    const words=text.split(/\s+/).length
+    const timer=setTimeout(()=>finish(true),Math.min(30000,2500+words*480))
+    const started=speakAsBot(text,{force:true,
+      onEnd:()=>finish(true),onError:()=>finish(false)})
+    if(!started)finish(false)})
+  const stopVoiceChat=()=>{voiceOnRef.current=false;textModeRef.current=false
+    voiceGenRef.current+=1;stopRecog();stopBotVoice()
+    speakResolveRef.current?.();setBotSpeaking(false)
+    setVoiceState('off');setInterim('');setVoiceError('')}
+  voiceStopRef.current=stopVoiceChat
+  const listenToUser=()=>{
+    if(!voiceOnRef.current||textModeRef.current)return
+    const Ctor=recogCtor()
+    if(!Ctor)return enterTextMode('Este navegador não reconhece voz aqui dentro.')
+    stopRecog()
+    const gen=voiceGenRef.current
+    let finalText='',settled=false
+    const r=new Ctor();recogRef.current=r
+    r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=1
+    const hangTimer=setTimeout(()=>{try{r.stop()}catch{}},15000)
+    const settle=fn=>{if(settled)return;settled=true;clearTimeout(hangTimer);fn()}
+    r.onstart=()=>{if(gen===voiceGenRef.current){setVoiceState('listening');setVoiceError('')}}
+    r.onresult=e=>{let interimText=''
+      for(let i=e.resultIndex;i<e.results.length;i++){
+        const res=e.results[i]
+        if(res.isFinal)finalText+=res[0].transcript
+        else interimText+=res[0].transcript}
+      setInterim((finalText+' '+interimText).trim())}
+    r.onerror=e=>{const kind=e?.error||''
+      if(kind==='aborted')return settle(()=>{})
+      if(kind==='not-allowed'||kind==='service-not-allowed')
+        return settle(()=>enterTextMode('O navegador negou o microfone p/ reconhecer sua voz. Libere o microfone nas permissões do site — ou escreva no chat, que o Global responde falando.'))
+      if(kind==='audio-capture')
+        return settle(()=>{setVoiceState('tap')
+          setVoiceError('Não consegui usar o microfone (pode estar ocupado por outro app). Toque em “Falar de novo”.')})
+      if(kind==='network')
+        return settle(()=>{setVoiceState('tap')
+          setVoiceError('O reconhecimento de voz falhou na rede. Toque em “Falar de novo” ou escreva no chat.')})
+      // no-speech e outros: deixa o onend decidir (tentar de novo)
+    }
+    r.onend=()=>settle(()=>{
+      if(recogRef.current===r)recogRef.current=null
+      setInterim('')
+      if(!voiceOnRef.current||gen!==voiceGenRef.current)return
+      const said=finalText.trim()
+      if(said){noSpeechRef.current=0;postUserMessage(said);handleBotTurn(said);return}
+      noSpeechRef.current+=1
+      if(noSpeechRef.current>=2){setVoiceState('tap')
+        setVoiceError('Não ouvi nada. Toque em “Falar de novo” e fale em inglês, pertinho do microfone.')}
+      else setTimeout(()=>{if(voiceOnRef.current&&gen===voiceGenRef.current)listenToUser()},500)})
+    try{r.start()}
+    catch{ // iOS: reiniciar sem toque pode ser bloqueado
+      clearTimeout(hangTimer)
+      setVoiceState('tap')
+      setVoiceError('Toque em “Falar de novo” para o Global te ouvir (o iPhone pede um toque).')}}
+  const enterTextMode=why=>{textModeRef.current=true;stopRecog()
+    setVoiceState('text');setInterim('');setVoiceError(why)}
+  const handleBotTurn=async userText=>{
+    if(!voiceOnRef.current)return
+    const gen=++voiceGenRef.current
+    stopRecog();setInterim('');setVoiceState('thinking')
+    if(!brainRef.current)brainRef.current=createBotSession(me)
+    let reply
+    try{reply=await botReply(userText,brainRef.current)}
+    catch{reply={text:"Sorry, I got a little confused. Let's try again: how is your day going?",end:false}}
+    if(!voiceOnRef.current||gen!==voiceGenRef.current)return
+    botSay(reply.text,{speak:false})
+    setVoiceState('speaking')
+    await speakBotPromise(reply.text)
+    if(!voiceOnRef.current||gen!==voiceGenRef.current)return
+    if(reply.end)return stopVoiceChat()
+    if(textModeRef.current)return setVoiceState('text')
+    // pausa curta p/ a voz dele não vazar p/ o reconhecimento
+    setTimeout(()=>{if(voiceOnRef.current&&gen===voiceGenRef.current)listenToUser()},400)}
+  const startVoiceChat=async()=>{
+    if(iAmMuted)return
+    if(mudo){setMudo(false);setSomMudo(false)}
+    setBotVoiceState(true);setBotVoice(true)
+    if(!brainRef.current)brainRef.current=createBotSession(me)
+    voiceOnRef.current=true;noSpeechRef.current=0;botStepRef.current=3;setBotHeard(true)
+    const gen=++voiceGenRef.current
+    const opening=botOpening(brainRef.current)
+    botSay(opening,{speak:false})
+    if(!recogCtor()){
+      enterTextMode('Este navegador não reconhece voz aqui dentro (no iPhone, abra pelo Safari; no Android, pelo Chrome). Escreva no chat em inglês que o Global responde falando. 👇')
+      setVoiceState('speaking');await speakBotPromise(opening)
+      if(voiceOnRef.current&&gen===voiceGenRef.current)setVoiceState('text')
+      return}
+    textModeRef.current=false;setVoiceError('')
+    setVoiceState('speaking')
+    await speakBotPromise(opening)
+    if(voiceOnRef.current&&gen===voiceGenRef.current)listenToUser()}
+  const toggleVoiceChat=()=>{
+    if(voiceState==='off')return startVoiceChat()
+    if(voiceState==='tap'){noSpeechRef.current=0;setVoiceError('');return listenToUser()}
+    stopVoiceChat()}
+  const voiceLabel=voiceState==='off'?'🎙️ Conversar com o Global'
+    :voiceState==='tap'?'🎙️ Falar de novo'
+    :voiceState==='text'?'⏹️ Encerrar conversa'
+    :'⏹️ Parar conversa'
+  const voiceStatus=voiceState==='listening'?'🎧 Ouvindo você… fale em inglês'
+    :voiceState==='thinking'?'💭 Global pensando…'
+    :voiceState==='speaking'?'🗣️ Global falando…'
+    :voiceState==='text'?'⌨️ Escreva em inglês no chat — o Global responde falando'
+    :voiceState==='tap'?'🎙️ Toque em “Falar de novo” para continuar'
+    :'' 
   // Promover 👑 / rebaixar: RPC no banco (só o dono, cargo persiste
   // sair/voltar). Erro aparece na tela — nada de clique mudo.
   const toggleRole=async p=>{const name=p.profiles?.display_name||'esta pessoa'
@@ -687,11 +828,25 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       {official&&<div className="room-banner mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
         {me.is_admin
           ?<span className="font-semibold">🤖 Global está segurando a sala e conversando em inglês americano com quem chega</span>
-          :<><span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 10 🪙</span>
+          :<><span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês, falando ou escrevendo, e ganhe 10 🪙</span>
             <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
             {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
             <span className="room-banner-extra text-xs text-cyan-200">{encontroText()}</span></>}
-        {botSpeaking&&<span className="text-xs text-cyan-200 animate-pulse">🗣️ Global falando…</span>}
+        {botSpeaking&&voiceState==='off'&&<span className="text-xs text-cyan-200 animate-pulse">🗣️ Global falando…</span>}
+        <button onClick={toggleVoiceChat} disabled={iAmMuted}
+          title={voiceState==='off'?'Conversar por voz com o Global 🤖: ele ouve você em inglês, responde falando e continua a conversa'
+            :'Parar a conversa por voz com o Global'}
+          className={`rounded-xl px-4 py-2 text-sm font-extrabold text-white shadow-lg transition active:scale-95 disabled:opacity-50 ${voiceState==='listening'
+            ?'bg-red-500 hover:bg-red-400 shadow-red-500/40 animate-pulse'
+            :voiceState==='off'?'bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 shadow-emerald-500/30'
+            :'bg-slate-600 hover:bg-slate-500 shadow-slate-500/30'}`}>
+          {voiceLabel}</button>
+        {voiceState!=='off'&&<div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className={`font-bold ${voiceState==='listening'?'text-emerald-300 animate-pulse':'text-cyan-200'}`}>{voiceStatus}</span>
+          {interim&&<span className="text-gray-200 italic">“{interim}”</span>}
+          <span className="text-gray-400">As pessoas da sala também podem ouvir você pelo microfone da sala.</span>
+        </div>}
+        {voiceError&&<div role="alert" className="w-full text-xs text-amber-200 bg-amber-500/10 border border-amber-400/40 rounded-lg px-2.5 py-1.5">{voiceError}</div>}
         {!botHeard&&botVoiceSupported()
           ?<button onClick={hearBot}
               title="Liberar o áudio e ouvir o Global falando inglês americano 🤖"
@@ -774,11 +929,14 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
             {isOwner&&<button onClick={()=>unban(b)} title="Desbanir / liberar" className="text-emerald-300 flex items-center gap-0.5"><Undo2 size={13}/>Liberar</button>}
           </div>})}</div>}
       <div className="flex-1 overflow-auto space-y-2 text-sm">{[...msgs,...botMsgs].sort((a,b)=>a.created_at<b.created_at?-1:1).map(m=>m.bot
-        ?<div key={m.id} className="rounded-xl px-3 py-2 border border-cyan-400/50 bg-cyan-500/10"><b className="text-cyan-300">Global 🤖</b>
+        ?m.mine?<div key={m.id} className="rounded-xl px-3 py-2 bg-indigo-500/20 border border-indigo-400/40 ml-8"><b className="text-indigo-200">Você 🎙️</b><div>{m.content}</div></div>
+        :<div key={m.id} className="rounded-xl px-3 py-2 border border-cyan-400/50 bg-cyan-500/10"><b className="text-cyan-300">Global 🤖</b>
           <button onClick={()=>{if(mudo){setMudo(false);setSomMudo(false)}setBotVoiceState(true);setBotVoice(true);speakAsBot(m.content,{force:true})}} title="Ouvir de novo 🔊" className="ml-2 text-xs">🔊</button>
           <div>{m.content}</div></div>
         :m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
-        :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
+        :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}
+        {interim&&<div className="rounded-xl px-3 py-2 bg-indigo-500/10 border border-dashed border-indigo-400/50 ml-8"><b className="text-indigo-200">Você 🎙️</b><div className="italic text-gray-200">{interim}…</div></div>}
+        <div ref={endRef}/></div>
       {emo&&<div className="flex flex-wrap gap-1 p-2 glass rounded-xl mb-2">{EMOJIS.map(e=><button key={e} className="text-xl" onClick={()=>setTxt(t=>t+e)}>{e}</button>)}</div>}
       <div className="flex gap-2 pt-2"><button onClick={()=>!iAmMuted&&setEmo(!emo)} disabled={iAmMuted} className={iAmMuted?'opacity-40 cursor-not-allowed':''}><Smile/></button>
         <input value={iAmMuted?'':txt} disabled={iAmMuted} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={iAmMuted?'🔇 Silenciado — só assistindo':'Mensagem... use @nome'} className="flex-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2 outline-none disabled:opacity-60"/>
