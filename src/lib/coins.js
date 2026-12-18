@@ -75,25 +75,25 @@ export const diamondsFor=cost=>Math.floor(cost*0.7)
 // Missões diárias (resgate 1x/dia; o servidor confere a prova).
 export const MISSIONS=[
   {key:'daily_login',emoji:'🔥',label:'Entrar no Papo Global hoje',
-    desc:'Bônus diário — cresce com a sequência de dias',reward:'10–24'},
+    desc:'Bônus diário — cresce com a sequência de dias',reward:'5–12'},
   {key:'join_room',emoji:'🎙️',label:'Entrar numa sala',
-    desc:'Converse por voz, vídeo ou texto',reward:10},
+    desc:'Converse por voz, vídeo ou texto',reward:5},
   {key:'arrival_talk',emoji:'🎯',label:'Falar 3 frases em inglês',
-    desc:'Na sala oficial 🌎, responda o Global 🤖 no chat',reward:20},
+    desc:'Na sala oficial 🌎, responda o Global 🤖 no chat',reward:10},
   {key:'play_game',emoji:'🎮',label:'Jogar um jogo de inglês',
-    desc:'Quiz, palavra embaralhada ou forca, solo ou em grupo',reward:10},
+    desc:'Quiz, palavra embaralhada ou forca, solo ou em grupo',reward:5},
   {key:'follow_someone',emoji:'👥',label:'Seguir alguém novo',
-    desc:'Encontre pessoas nas salas e lives',reward:10},
+    desc:'Encontre pessoas nas salas e lives',reward:5},
   {key:'send_gift',emoji:'🎁',label:'Enviar um presente',
-    desc:'Presenteie um membro Café VIP / Ultra',reward:15},
+    desc:'Presenteie um membro Café VIP / Ultra',reward:8},
 ]
 
 // Como ganhar (texto da carteira; valores espelham o servidor).
 export const EARN_RULES=[
-  {emoji:'🎮',text:'Terminar um jogo de inglês',reward:'+8 🪙 (até 5x/dia)'},
-  {emoji:'🏆',text:'Vencer um jogo',reward:'+15 🪙 (até 3x/dia)'},
-  {emoji:'🔥',text:'Bônus de entrada diária',reward:'+10 a +24 🪙'},
-  {emoji:'✅',text:'Missões diárias',reward:'+10 a +15 🪙 cada'},
+  {emoji:'🎮',text:'Terminar um jogo de inglês',reward:'+3 🪙 (até 5x/dia)'},
+  {emoji:'🏆',text:'Vencer um jogo',reward:'+8 🪙 (até 3x/dia)'},
+  {emoji:'🔥',text:'Bônus de entrada diária',reward:'+5 a +12 🪙'},
+  {emoji:'✅',text:'Missões diárias',reward:'+5 a +10 🪙 cada'},
 ]
 
 // Avisa o app p/ atualizar saldo no cabeçalho e mostrar toast de ganho.
@@ -175,6 +175,43 @@ export const buyShopItem=async(item,arg=null)=>{
   return data
 }
 
+
+// Loja de diamantes 💎: gasta SÓ o diamante NÃO sacável (de presente
+// pago com moeda grátis). O sacável fica guardado p/ saque — servidor
+// garante (migration-economy-diamonds.sql).
+export const DIAMOND_ITEMS=[
+  {key:'nick_effect',emoji:'✨',label:'Efeito no nick por 7 dias',price:50,
+   desc:'Exclusivo de quem recebe presentes'},
+  {key:'room_frame',emoji:'🖼️',label:'Moldura de sala por 7 dias',price:70,
+   desc:'Moldura animada nas salas que você criar'},
+  {key:'shout',emoji:'📣',label:'Grito na página inicial',price:40,
+   desc:'Sua mensagem no banner da home (1 a cada 24h)'},
+  {key:'photo_unlock',emoji:'📷',label:'Foto liberada para sempre',price:150,
+   desc:'Troque a foto quando quiser, sem esperar 20 curtidas'},
+  {key:'convert_coins',emoji:'🔄',label:'Trocar 10 💎 por 5 🪙',price:10,
+   desc:'Moedas grátis p/ presentear e jogar (máx. 5x/dia)'},
+]
+export const buyDiamondItem=async(item,arg=null)=>{
+  const {data,error}=await supabase.rpc('buy_diamond_item',
+    {p_item:item,p_arg:arg})
+  if(error)throw new Error(error.message)
+  if(item==='shout')somGrito();else somCompra()
+  coinsChanged(data)
+  return data
+}
+// Ranking semanal dos mais presenteados (7 dias, top 10).
+export const getDiamondRanking=async()=>{
+  const {data,error}=await supabase.rpc('get_diamond_ranking')
+  return error?[]:(data||[])
+}
+// Nível de diamante do perfil (status pelo total acumulado).
+export const diamondLevel=d=>
+  d>=1000?{emoji:'👑',label:'Lenda dos diamantes'}
+  :d>=500?{emoji:'💎',label:'Estrela dos diamantes'}
+  :d>=200?{emoji:'🌟',label:'Queridinho(a) da sala'}
+  :d>=50?{emoji:'✨',label:'Recebendo carinho'}
+  :null
+
 // Rótulo amigável p/ o extrato (coin_ledger.reason).
 export const reasonLabel=r=>{
   if(r==='game_finish')return '🎮 Jogo concluído'
@@ -188,6 +225,10 @@ export const reasonLabel=r=>{
   if(r.startsWith('shop:')){
     const s=SHOP_ITEMS.find(x=>x.key===r.slice(5))
     return `🛍️ Lojinha: ${s?.label||r.slice(5)}`}
+  if(r.startsWith('diamond_shop:')){
+    const s=DIAMOND_ITEMS.find(x=>x.key===r.slice(13))
+    return `💎 Loja de diamantes: ${s?.label||r.slice(13)}`}
+  if(r==='diamond_convert')return '🔄 Conversão de diamantes'
   if(r.startsWith('purchase:')){
     const p=COIN_PACKS.find(x=>x.plan===r.slice(9))
     return `💳 Compra de moedas${p?` (${p.coins} 🪙)`:''}`}
