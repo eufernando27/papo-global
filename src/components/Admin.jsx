@@ -70,6 +70,21 @@ export function AdminPanel({me,online,onClose,onProfile}){
     setBusy(false);if(error)return setErr(error.message);somGrito();setMsg('');load()}
   const toggle=async s=>{await supabase.from('site_shouts').update({active:!s.active}).eq('id',s.id);load()}
   const del=async s=>{await supabase.from('site_shouts').delete().eq('id',s.id);load()}
+  // Cache é por aparelho: este botão só força ESTE aparelho a baixar a
+  // versão mais nova do site (útil após atualização, quando o celular
+  // mostra a versão velha). Não limpa servidor nem o aparelho de
+  // ninguém, e NÃO apaga login/preferências (localStorage intacto).
+  const clearCache=async()=>{
+    if(!confirm('Limpar o cache DESTE aparelho e recarregar o site na versão mais nova?\n\n• Só afeta este celular/computador — não muda nada para os outros usuários nem no servidor.\n• Seu login e suas preferências continuam salvos.'))return
+    try{ // hoje o site não usa service worker nem CacheStorage;
+      // limpa mesmo assim, caso um dia use ou o navegador guarde algo.
+      if('caches'in window){const keys=await caches.keys()
+        await Promise.all(keys.map(k=>caches.delete(k)))}
+      if('serviceWorker'in navigator){const regs=await navigator.serviceWorker.getRegistrations()
+        await Promise.all(regs.map(r=>r.unregister()))}
+    }catch{}
+    const u=new URL(location.href);u.searchParams.set('atualizado',Date.now())
+    location.replace(u.toString())}
   const inp='w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-fuchsia-400'
   return <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
     <div className="glass bg-[#0B0F19] rounded-3xl p-6 w-full max-w-lg space-y-4 max-h-[90vh] overflow-auto">
@@ -208,6 +223,16 @@ export function AdminPanel({me,online,onClose,onProfile}){
           </div>)}
           {history.length===0&&<p className="text-sm text-gray-500">Nenhum grito ainda. Manda o primeiro!</p>}
         </div>
+      </div>
+      <div className="rounded-2xl border border-white/10 p-4 space-y-2">
+        <p className="font-bold">🧹 Cache deste aparelho</p>
+        <p className="text-xs text-gray-400">Use quando o site parecer travado numa
+          versão antiga depois de uma atualização. Limpa só o cache
+          <b> deste celular/computador</b> e recarrega na versão mais nova —
+          não afeta os outros usuários nem o servidor, e seu login continua salvo.</p>
+        <button onClick={clearCache}
+          className="w-full rounded-xl py-2.5 font-bold text-sm bg-white/10 hover:bg-white/20 border border-white/15">
+          🧹 Limpar cache deste aparelho</button>
       </div>
     </div></div>
 }
