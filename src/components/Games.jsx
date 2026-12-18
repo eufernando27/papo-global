@@ -257,7 +257,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
               :<p className="text-xs text-gray-500 text-center">👑 Só o dono da sala inicia este jogo
                   {enough?'':` · precisa de ${gm.min}+ pessoas`}</p>}
           </div>})}
-          <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +8 moedas; vencer, +15 a mais!</p>
+          <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +3 moedas; vencer, +8 a mais!</p>
         </>}
 
         {!game&&soloNew&&<SoloGame type={soloNew} level={level}

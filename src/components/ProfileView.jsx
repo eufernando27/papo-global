@@ -4,7 +4,7 @@ import {supabase,vipActive,vipOrUltra,ultraActive,nickFx,expiryText,mediaMeta,fr
 import {attemptJoinRoom} from '../lib/joinRoom'
 import Avatar from './Avatar'
 import {GiftPicker} from './Gifts'
-import {giftMeta,completeMission} from '../lib/coins'
+import {giftMeta,completeMission,diamondLevel} from '../lib/coins'
 import {somCurtida,somSeguir} from '../lib/sound'
 
 // Perfil de uma pessoa: abre ao tocar nela onde ela já é visível
@@ -151,7 +151,10 @@ export default function ProfileView({me,user,currentRoomId,onClose,onJoinRoom,on
             <div className="font-extrabold text-lg text-cyan-300">
               {giftStats?giftStats.diamonds:'...'}</div>
             <div className="text-xs text-gray-400">diamantes acumulados</div>
-            <div className="text-[11px] text-gray-500 mt-1">Sacáveis via Pix na carteira 💰</div>
+            {diamondLevel(giftStats?.diamonds||0)
+              ?<div className="text-[11px] text-cyan-300 mt-1 font-bold">
+                {diamondLevel(giftStats.diamonds).emoji} {diamondLevel(giftStats.diamonds).label}</div>
+              :<div className="text-[11px] text-gray-500 mt-1">De presentes recebidos 🎁</div>}
           </div>
           <div className="flex-1 rounded-2xl bg-fuchsia-400/5 border border-fuchsia-400/30 p-3 text-center">
             <div className="text-2xl">🎁</div>

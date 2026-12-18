@@ -662,7 +662,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
       {official&&!me.is_admin&&<div className="room-banner mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
-        <span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 20 🪙</span>
+        <span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 10 🪙</span>
         <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
         {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
         <span className="room-banner-extra text-xs text-cyan-200">{encontroText()}</span>

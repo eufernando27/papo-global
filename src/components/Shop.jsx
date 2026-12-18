@@ -2,8 +2,9 @@ import {useEffect,useRef,useState} from 'react'
 import {Star,ShoppingBag,Coins,Sparkles} from 'lucide-react'
 import {supabase,EFFECTS,vipActive,vipOrUltra,ultraActive,isPermanent,expiryText,fxClass}
   from '../lib/supabase'
-import {COIN_PACKS,buyWithMP,buyWithStripe,SHOP_ITEMS,buyShopItem,coinToast}
-  from '../lib/coins'
+import {COIN_PACKS,buyWithMP,buyWithStripe,SHOP_ITEMS,buyShopItem,coinToast,
+  DIAMOND_ITEMS,buyDiamondItem,getDiamondRanking} from '../lib/coins'
+import Avatar from './Avatar'
 
 // Loja 🛍️ — página dedicada (aba no cabeçalho), separada da carteira.
 // Três seções independentes:
@@ -83,9 +84,39 @@ export default function Shop({me,onRequireAuth,focus,onProfileChanged}){
   const [shopOk,setShopOk]=useState('')
   const [owned,setOwned]=useState({nick_effect_until:me?.nick_effect_until,
     frame_until:me?.frame_until,photo_unlocked:!!me?.photo_unlocked})
+  const [dia,setDia]=useState(null) // {spendable,cashable}
+  const [ranking,setRanking]=useState([])
+  const [diaFx,setDiaFx]=useState(me?.nick_effect||'glitter')
+  const [diaShout,setDiaShout]=useState('')
+  const [diaOk,setDiaOk]=useState('')
+  useEffect(()=>{getDiamondRanking().then(setRanking)},[])
   useEffect(()=>{if(!me)return
-    supabase.rpc('get_my_wallet')
-      .then(({data})=>setCoins(data?.coins??null))},[me?.id])
+    supabase.rpc('get_my_wallet').then(({data})=>{setCoins(data?.coins??null)
+      if(data)setDia({spendable:data.diamonds_locked??0,
+        cashable:data.diamonds_cashable??0})})},[me?.id])
+  const buyDia=async item=>{
+    if(guest)return onRequireAuth?.()
+    if(busy)return
+    const meta=DIAMOND_ITEMS.find(x=>x.key===item)
+    const arg=item==='nick_effect'?diaFx:item==='shout'?diaShout.trim():null
+    if(item==='shout'&&!arg)return fail('diamantes',
+      new Error('Escreva a mensagem do grito 📣'))
+    if(!confirm(`Comprar "${meta.label}" por ${meta.price} 💎 gastáveis?`))return
+    setBusy('dia:'+item);setErr(x=>({...x,diamantes:''}));setDiaOk('')
+    try{const d=await buyDiamondItem(item,arg)
+      setCoins(d.coins)
+      setDia({spendable:d.diamonds_spendable,cashable:d.diamonds_cashable})
+      setOwned({nick_effect_until:d.nick_effect_until,
+        frame_until:d.frame_until,photo_unlocked:!!d.photo_unlocked})
+      if(item==='shout')setDiaShout('')
+      setDiaOk(item==='convert_coins'?'🔄 +5 🪙 na carteira!'
+        :item==='shout'?'📣 Grito publicado no banner da página inicial!'
+        :item==='photo_unlock'?'📷 Foto liberada para sempre!'
+        :`✅ ${meta.label} ativado!`)
+      coinToast(`💎 ${meta.label} comprado!`)
+      onProfileChanged?.()
+    }catch(e){fail('diamantes',e)}
+    setBusy('')}
   const activeUntil=d=>!!d&&new Date(d)>new Date()
   const buyItem=async item=>{
     if(guest)return onRequireAuth?.()
@@ -273,6 +304,80 @@ export default function Shop({me,onRequireAuth,focus,onProfileChanged}){
       </div>
       {err.lojinha&&<p className="text-sm text-red-300">{err.lojinha}</p>}
       {shopOk&&<p className="text-sm text-emerald-300 font-bold">{shopOk}</p>}
+    </section>
+
+    {/* ---------- d) Loja de diamantes + ranking ---------- */}
+    <section className="space-y-4">
+      <SectionTitle id="loja-diamantes" icon="💎" title="Loja de diamantes"
+        sub="Diamante de presente pago com moeda grátis não vira dinheiro — mas vira prestígio: gaste aqui. Os diamantes sacáveis (de moeda comprada) ficam guardados p/ saque e nunca são gastos aqui."/>
+      {!guest&&<p className="text-sm text-gray-300">Seu saldo:{' '}
+        <b className="text-cyan-300">💎 {(dia?.spendable??'...').toLocaleString?.('pt-BR')??dia?.spendable} gastáveis</b>
+        {' '}· <b className="text-emerald-300">💎 {dia?.cashable??'...'} sacáveis</b> (guardados p/ Pix)</p>}
+      <div className="grid sm:grid-cols-2 gap-4">
+        {DIAMOND_ITEMS.map(it=>{
+          const isOwned=it.key==='photo_unlock'&&owned.photo_unlocked
+          const included=vip&&(it.key==='nick_effect'||it.key==='room_frame')
+          const afford=guest||!dia||dia.spendable>=it.price
+          return <div key={it.key}
+            className="glass rounded-3xl border border-cyan-400/25 p-6 space-y-3 flex flex-col">
+            <div className="flex items-start gap-3">
+              <span className="text-4xl">{it.emoji}</span>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-extrabold text-lg">{it.label}</h3>
+                <p className="text-sm text-gray-400">{it.desc}</p>
+              </div>
+              <span className="text-cyan-300 font-extrabold whitespace-nowrap">
+                {it.price} 💎</span>
+            </div>
+            {isOwned&&<p className="text-sm text-emerald-300 font-bold">
+              ✅ Já liberada para sempre</p>}
+            {included&&<p className="text-sm text-amber-300">
+              ☕ Já incluso no seu Café VIP / Ultra</p>}
+            {it.key==='nick_effect'&&!included&&<select value={diaFx}
+              onChange={e=>setDiaFx(e.target.value)}
+              className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-cyan-400 text-sm">
+              {EFFECTS.filter(f=>f.id).map(f=><option key={f.id} value={f.id}
+                className="text-black">Efeito: {f.label}</option>)}
+            </select>}
+            {it.key==='shout'&&<input value={diaShout} maxLength={120}
+              onChange={e=>setDiaShout(e.target.value)}
+              placeholder="Sua mensagem p/ o banner da página inicial 📣"
+              className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 outline-none focus:border-cyan-400 text-sm"/>}
+            {!guest&&!afford&&!isOwned&&!included&&<p className="text-sm text-amber-300">
+              Faltam {it.price-dia.spendable} 💎 gastáveis — receba presentes
+              de quem joga com você 🎁</p>}
+            <button onClick={()=>buyDia(it.key)}
+              disabled={!!busy||isOwned||included||(!guest&&!afford)}
+              className="neon text-white rounded-xl py-3 font-extrabold mt-auto disabled:opacity-40 flex items-center justify-center gap-2">
+              <Sparkles size={16}/>
+              {busy==='dia:'+it.key?'Comprando...'
+                :guest?'Criar conta para comprar'
+                :isOwned?'Já é seu ✅'
+                :included?'Incluso no VIP/Ultra'
+                :`Comprar por ${it.price} 💎`}</button>
+          </div>})}
+      </div>
+      {err.diamantes&&<p className="text-sm text-red-300">{err.diamantes}</p>}
+      {diaOk&&<p className="text-sm text-emerald-300 font-bold">{diaOk}</p>}
+
+      <div className="glass rounded-3xl border border-cyan-400/25 p-6 space-y-3">
+        <h3 className="font-extrabold text-lg">🏆 Mais presenteados da semana</h3>
+        {ranking.length===0
+          ?<p className="text-sm text-gray-400">Ninguém recebeu presente nos
+            últimos 7 dias ainda — seja a primeira pessoa do ranking! 🎁</p>
+          :<ol className="space-y-2">
+            {ranking.map((r,i)=><li key={r.id}
+              className="flex items-center gap-3 text-sm">
+              <span className="w-7 text-center font-extrabold">
+                {['🥇','🥈','🥉'][i]||`${i+1}º`}</span>
+              <Avatar p={r} size={34}/>
+              <span className={`flex-1 truncate font-bold ${fxClass(r.nick_effect)}`}>
+                {r.display_name}</span>
+              <span className="text-gray-400">🎁 {r.gifts}</span>
+              <b className="text-cyan-300">💎 {r.diamonds.toLocaleString('pt-BR')}</b>
+            </li>)}
+          </ol>}
+      </div>
     </section>
   </main>
 }

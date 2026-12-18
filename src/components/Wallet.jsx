@@ -246,7 +246,9 @@ export default function Wallet({me,onClose,onOpenShop}){
                   <b>{(w.next_release_amount??0).toLocaleString('pt-BR')} 💎</b> em{' '}
                   <b>{new Date(w.next_release_at).toLocaleDateString('pt-BR')}</b></>}.</>}
               {(w?.diamonds_locked??0)>0&&<> Os {(w.diamonds_locked).toLocaleString('pt-BR')} restantes vieram
-                de moedas grátis (jogos/missões) e não viram dinheiro.</>}</p>
+                de moedas grátis (jogos/missões): não viram dinheiro, mas são
+                <b className="text-cyan-300"> gastáveis na Loja de diamantes 💎</b> (efeitos,
+                moldura, grito, foto e troca por moedas).</>}</p>
             <p className="text-xs text-gray-400">Regras: saque <b>exclusivo Café
               VIP/Ultra ativo</b> · <b>100 diamantes sacáveis =
               R$ 3,50</b> · saque mínimo de <b>1.000 💎 (R$ 35,00)</b> · só é sacável
