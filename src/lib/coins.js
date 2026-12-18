@@ -90,8 +90,7 @@ export const MISSIONS=[
 
 // Como ganhar (texto da carteira; valores espelham o servidor).
 export const EARN_RULES=[
-  {emoji:'🎮',text:'Terminar um jogo de inglês',reward:'+3 🪙 (até 5x/dia)'},
-  {emoji:'🏆',text:'Vencer um jogo',reward:'+8 🪙 (até 3x/dia)'},
+  {emoji:'🎮',text:'Terminar um jogo',reward:'+1 🪙 (até 5x/dia)'},
   {emoji:'🔥',text:'Bônus de entrada diária',reward:'+5 a +12 🪙'},
   {emoji:'✅',text:'Missões diárias',reward:'+5 a +10 🪙 cada'},
 ]
