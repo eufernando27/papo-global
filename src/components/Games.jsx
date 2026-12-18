@@ -131,14 +131,13 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     else if(g.phase==='reveal')nextRound()},400)
     return()=>clearInterval(iv)},[isOwner])
 
-  // Moedas 🪙: terminar jogo rende; vencer rende mais (tetos no servidor).
+  // Moedas 🪙: +1 moeda por jogo terminado (teto 5x/dia no servidor); vencer não rende extra.
   useEffect(()=>{if(game?.phase!=='finished'||rewardedRef.current.has(game.id))return
     rewardedRef.current.add(game.id)
     const ref=`${game.type}:${game.id}`
     const top=Object.entries(game.scores).sort((a,b)=>b[1].pts-a[1].pts)[0]
     const won=top&&top[0]===me.id&&top[1].pts>0
     ;(async()=>{await earnCoins('game_finish',ref)
-      if(won)await earnCoins('game_win',ref)
       completeMission('play_game')})()
   },[game?.phase,game?.id])
 
@@ -146,7 +145,6 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
   const finishSoloNew=async({won})=>{
     const ref=`${soloNew}:${Date.now()}-${Math.random().toString(36).slice(2,7)}`
     await earnCoins('game_finish',ref)
-    if(won)await earnCoins('game_win',ref)
     completeMission('play_game')}
 
   // Moedas dos jogos de festa em grupo: mesmo fluxo/tetos.
@@ -157,7 +155,6 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     const won=top&&top[0]===me.id&&top[1].pts>0
       &&!(g.type==='connect4'&&g.q.draw)
     await earnCoins('game_finish',ref)
-    if(won)await earnCoins('game_win',ref)
     completeMission('play_game')}
 
   // ---------- broadcast do grupo ----------
@@ -257,7 +254,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
               :<p className="text-xs text-gray-500 text-center">👑 Só o dono da sala inicia este jogo
                   {enough?'':` · precisa de ${gm.min}+ pessoas`}</p>}
           </div>})}
-          <p className="text-xs text-amber-300 text-center">🪙 Terminar um jogo rende +3 moedas; vencer, +8 a mais!</p>
+          <p className="text-xs text-amber-300 text-center">🪙 Cada jogo terminado rende +1 moeda (até 5 por dia).</p>
         </>}
 
         {!game&&soloNew&&<SoloGame type={soloNew} level={level}
