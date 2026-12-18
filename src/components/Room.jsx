@@ -8,7 +8,7 @@ import Games from './Games'
 import {WatchChip,WatchPanel,YouTubePicker} from './YouTubeWatch'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {completeMission,coinToast} from '../lib/coins'
-import {BOT_PERSON,botScript,speakBot,stopBotVoice,botVoiceOn,setBotVoice,encontroText} from '../lib/globalBot'
+import {BOT_PERSON,botScript,speakBot,stopBotVoice,botVoiceOn,setBotVoice,initBotVoice,botVoiceSupported,encontroText} from '../lib/globalBot'
 import {somEntrarSala,somSairSala,somAlguemEntrou,somMensagem,somMudo,setSomMudo,sessaoChamada,sessaoAmbiente} from '../lib/sound'
 
 // Formas de ver as pessoas na sala (escolha da pessoa, salva no aparelho):
@@ -96,18 +96,40 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
   const official=!!room.is_official
   const [botMsgs,setBotMsgs]=useState([]),[missionN,setMissionN]=useState(0)
   const [botVoice,setBotVoiceState]=useState(botVoiceOn())
-  const botStepRef=useRef(-1),missionSetRef=useRef(new Set()),botTimersRef=useRef([])
+  // Áudio do Global: no iPhone o navegador só libera a voz depois de
+  // um toque da pessoa. Até a voz tocar de verdade (onStart), a sala
+  // mostra o botão grande "🔊 Ouvir o Global" p/ liberar com 1 toque.
+  const [botHeard,setBotHeard]=useState(false),[botSpeaking,setBotSpeaking]=useState(false)
+  const botStepRef=useRef(-1),missionSetRef=useRef(new Set()),botTimersRef=useRef([]),botMsgsRef=useRef([])
+  const speakAsBot=(content,opts={})=>speakBot(content,{...opts,
+    onStart:()=>{setBotHeard(true);setBotSpeaking(true)},
+    onEnd:()=>setBotSpeaking(false),
+    onError:()=>setBotSpeaking(false)})
   const botSay=(content,{speak=true}={})=>{
-    setBotMsgs(list=>[...list,{id:'bot-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
-      bot:true,content,created_at:new Date().toISOString()}])
-    if(speak)speakBot(content)}
-  const startBot=()=>{if(!official||botStepRef.current>=0)return
+    const msg={id:'bot-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
+      bot:true,content,created_at:new Date().toISOString()}
+    botMsgsRef.current=[...botMsgsRef.current,msg]
+    setBotMsgs(botMsgsRef.current)
+    if(speak)speakAsBot(content)}
+  const startBot=(immediate=false)=>{if(!official||botStepRef.current>=0)return
     botStepRef.current=0
     const script=botScript(me)
-    botTimersRef.current.push(setTimeout(()=>botSay(script.greeting),1200))
+    if(immediate)botSay(script.greeting)
+    else botTimersRef.current.push(setTimeout(()=>botSay(script.greeting),1200))
     // Um empurrãozinho gentil se a pessoa travar (só 1x, sem spam).
     botTimersRef.current.push(setTimeout(()=>{
       if(botStepRef.current===0&&script.nudge)botSay(script.nudge)},90000))}
+  // Toque em "🔊 Ouvir o Global": é o gesto que o iPhone exige.
+  // Liga a voz do bot (e desmuta o site, se estava mudo — foi a
+  // pessoa que pediu p/ ouvir) e fala a última mensagem dele, ou a
+  // saudação na hora se ele ainda não falou.
+  const hearBot=()=>{
+    if(mudo){setMudo(false);setSomMudo(false)}
+    setBotVoiceState(true);setBotVoice(true)
+    const last=botMsgsRef.current[botMsgsRef.current.length-1]
+    if(last)speakAsBot(last.content,{force:true})
+    else startBot(true)}
+  useEffect(()=>{if(official)initBotVoice()},[official])
   const botAdvance=()=>{if(!official||botStepRef.current<0||botStepRef.current>2)return
     const script=botScript(me);botStepRef.current+=1
     const next=botStepRef.current<=2?script.questions[botStepRef.current-1]:script.done
@@ -196,7 +218,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       knownRef.current=ids
       if(joined.current&&!leftRef.current){
         if(official&&novos.some(p=>p.profiles?.is_admin))
-          botSay(botScript(me).ownerArrived,{speak:false})
+          botSay(botScript(me).ownerArrived)
         if(novos.length)somAlguemEntrou()
         else if(sairam.length)somSairSala()}}
     if(all.some(p=>p.user_id===me.id))joined.current=true
@@ -531,10 +553,11 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         detail:'Você cancelou ou o navegador negou. Toque em “Tentar de novo” e escolha a tela/janela para compartilhar.'})}}
   const send=async()=>{if(iAmMuted)return;const t=txt.trim();if(!t)return;setTxt('');setEmo(false)
     await supabase.from('messages').insert({room_id:room.id,user_id:me.id,author_name:me.display_name,author_vip:vipOrUltra(me),author_effect:effectActive(me)?me.nick_effect||null:null,content:t})
-    if(official&&!me.is_admin&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)){
-      missionSetRef.current.add(t.toLowerCase())
-      const n=Math.min(3,missionSetRef.current.size);setMissionN(n)
-      if(n>=3)completeMission('arrival_talk') // marca; resgate manual na carteira
+    if(official&&t.length>=3&&/[A-Za-zÀ-ÿ]/.test(t)){
+      if(!me.is_admin){
+        missionSetRef.current.add(t.toLowerCase())
+        const n=Math.min(3,missionSetRef.current.size);setMissionN(n)
+        if(n>=3)completeMission('arrival_talk')} // marca; resgate manual na carteira
       botAdvance()}}
   const leave=async()=>{if(leftRef.current)return onLeave();leftRef.current=true;somSairSala();stopBotVoice()
     if(official)coinToast(`${encontroText()} aqui na sala oficial. Não esquece de resgatar suas missões na carteira 🪙 — até amanhã! 🔥`)
@@ -636,7 +659,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         <Ban size={19}/>)}
     </span>}
   const tileFor=(p,variant,avatarSize)=><Tile key={p.user_id} p={p} stream={streams[p.peer_id]}
-    self={p.user_id===me.id} speaking={!p.muted&&speaking[p.peer_id]}
+    self={p.user_id===me.id} speaking={p.role==='bot'?botSpeaking:!p.muted&&speaking[p.peer_id]}
     camOff={p.muted||mediaType==='audio'||mediaType==='text'||camOff[p.peer_id]}
     onProfile={onProfile} watching={watchId===p.user_id} onWatch={x=>setWatchId(x.user_id)}
     variant={variant} avatarSize={avatarSize} tag={personTag(p,variant)}/>
@@ -661,15 +684,24 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {conn&&<span className="text-xs text-amber-300 ml-2 animate-pulse">🔄 Reconectando áudio…</span>}
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
-      {official&&!me.is_admin&&<div className="room-banner mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
-        <span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 10 🪙</span>
-        <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
-        {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
-        <span className="room-banner-extra text-xs text-cyan-200">{encontroText()}</span>
-        <button onClick={()=>{const v=!botVoice;setBotVoiceState(v);setBotVoice(v)}}
-          title={botVoice?'Silenciar a voz do Global 🤖':'Ouvir a voz do Global 🤖'}
-          className="ml-auto rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-xs font-bold">
-          {botVoice?'🔊 Voz do Global':'🔇 Voz do Global'}</button></div>}
+      {official&&<div className="room-banner mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
+        {me.is_admin
+          ?<span className="font-semibold">🤖 Global está segurando a sala e conversando em inglês americano com quem chega</span>
+          :<><span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 10 🪙</span>
+            <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
+            {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
+            <span className="room-banner-extra text-xs text-cyan-200">{encontroText()}</span></>}
+        {botSpeaking&&<span className="text-xs text-cyan-200 animate-pulse">🗣️ Global falando…</span>}
+        {!botHeard&&botVoiceSupported()
+          ?<button onClick={hearBot}
+              title="Liberar o áudio e ouvir o Global falando inglês americano 🤖"
+              className="ml-auto rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 hover:from-cyan-400 hover:to-indigo-400 text-white px-4 py-2 text-sm font-extrabold shadow-lg shadow-cyan-500/30 animate-pulse">
+              🔊 Ouvir o Global</button>
+          :<button onClick={()=>{const v=!botVoice;setBotVoiceState(v);setBotVoice(v);if(!v)setBotSpeaking(false)}}
+              title={botVoice?'Silenciar a voz do Global 🤖':'Ouvir a voz do Global 🤖'}
+              className="ml-auto rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-xs font-bold">
+              {botVoice?'🔊 Voz do Global':'🔇 Voz do Global'}</button>}
+      </div>}
       {mediaIssue&&mediaType!=='text'&&!iAmMuted&&<div role="alert" className="room-banner mb-2 rounded-xl bg-amber-500/15 border border-amber-400/50 px-3 py-2.5 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <b className="text-amber-200">🎙️ {mediaIssue.title}</b>
@@ -743,7 +775,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
           </div>})}</div>}
       <div className="flex-1 overflow-auto space-y-2 text-sm">{[...msgs,...botMsgs].sort((a,b)=>a.created_at<b.created_at?-1:1).map(m=>m.bot
         ?<div key={m.id} className="rounded-xl px-3 py-2 border border-cyan-400/50 bg-cyan-500/10"><b className="text-cyan-300">Global 🤖</b>
-          <button onClick={()=>speakBot(m.content,{force:true})} title="Ouvir de novo 🔊" className="ml-2 text-xs">🔊</button>
+          <button onClick={()=>{if(mudo){setMudo(false);setSomMudo(false)}setBotVoiceState(true);setBotVoice(true);speakAsBot(m.content,{force:true})}} title="Ouvir de novo 🔊" className="ml-2 text-xs">🔊</button>
           <div>{m.content}</div></div>
         :m.system?<div key={m.id} className="text-center text-xs text-gray-500">{m.content}</div>
         :<div key={m.id} className={`rounded-xl px-3 py-2 ${m.author_vip?'border border-amber-400 bg-amber-400/10 shadow-[0_0_10px_rgba(251,191,36,.3)]':'bg-white/5'}`}><b className={`${m.author_vip?'text-amber-300':'text-indigo-300'} ${fxClass(m.author_effect)}`}>{m.author_name}{m.author_vip&&' ★'}</b><div>{mentions(m.content)}</div></div>)}<div ref={endRef}/></div>
