@@ -21,7 +21,7 @@ const MISSION_HINT={
 
 export default function Wallet({me,onClose,onOpenShop}){
   const [w,setW]=useState(null),[claimed,setClaimed]=useState({}),[completed,setCompleted]=useState({}),[expired,setExpired]=useState({})
-  const [ledger,setLedger]=useState([]),[busy,setBusy]=useState('')
+  const [ledger,setLedger]=useState([]),[busy,setBusy]=useState(''),[ledgerAll,setLedgerAll]=useState(false)
   const [hint,setHint]=useState({})
   const [withdrawals,setWithdrawals]=useState([])
   const [giftStats,setGiftStats]=useState(null)
@@ -114,7 +114,7 @@ export default function Wallet({me,onClose,onOpenShop}){
     </div>
 
   return <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
-    <div className="glass bg-[#0B0F19] rounded-3xl w-full max-w-md max-h-[92vh] overflow-auto"
+    <div className="glass bg-[#0B0F19] rounded-3xl w-full max-w-md max-h-[92dvh] overflow-auto"
       onClick={e=>e.stopPropagation()}>
       <div className="relative px-6 pt-6 pb-4 bg-gradient-to-b from-amber-500/25 to-transparent">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-300"><X/></button>
@@ -320,7 +320,7 @@ export default function Wallet({me,onClose,onOpenShop}){
             ?<p className="text-sm text-gray-500">Nenhum movimento ainda — jogue um
               jogo ou resgate o bônus diário para começar 🪙</p>
             :<div className="rounded-2xl bg-white/5 border border-white/10 divide-y divide-white/5">
-              {ledger.map(l=><div key={l.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+              {(ledgerAll?ledger:ledger.slice(0,5)).map(l=><div key={l.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                 <span className="flex-1 truncate">{reasonLabel(l.reason)}</span>
                 <span className="text-xs text-gray-500">
                   {new Date(l.created_at).toLocaleDateString('pt-BR',
@@ -328,6 +328,9 @@ export default function Wallet({me,onClose,onOpenShop}){
                 <b className={l.amount>0?'text-emerald-300':'text-red-300'}>
                   {l.amount>0?'+':''}{l.amount} 🪙</b>
               </div>)}
+              {ledger.length>5&&<button onClick={()=>setLedgerAll(v=>!v)}
+                className="w-full px-3 py-2 text-sm font-bold text-cyan-300 hover:bg-white/5">
+                {ledgerAll?'Mostrar menos ↑':`Ver mais (${ledger.length-5} movimentos) ↓`}</button>}
             </div>}
         </section>
       </div>

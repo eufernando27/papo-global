@@ -651,9 +651,9 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
     ||displayPeople.find(p=>p.role==='owner')||displayPeople[0]
   const LayoutIcon=LAYOUTS.find(l=>l.id===layout)?.Icon||LayoutGrid
 
-  return <div className={`h-full min-h-0 flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
-    <div className="relative flex-1 flex flex-col p-3 min-h-0">
-      <div className={`mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>
+  return <div className={`room-root h-full min-h-0 flex flex-col lg:flex-row ${room.theme?`theme-${room.theme}`:''}`}>
+    <div className="room-stage relative flex-1 flex flex-col p-3 min-h-0 min-w-0">
+      <div className={`room-title mb-2 ${room.cover_url||room.frame_style?'rounded-xl px-3 py-3':''} ${frameClass(room.frame_style)}`} style={room.cover_url?{backgroundImage:`linear-gradient(rgba(11,15,25,.55),rgba(11,15,25,.55)),url(${room.cover_url})`,backgroundSize:'cover',backgroundPosition:'center'}:undefined}><b>{room.password_hash?'🔒 ':''}{room.topic}</b> <span className="text-xs text-cyan-300">{room.language} · {room.level}</span>
         <span className="ml-2 text-xs rounded-full bg-white/10 px-2 py-0.5" title={mediaMeta(mediaType).desc}>{mediaMeta(mediaType).emoji} {mediaMeta(mediaType).label}</span>
         {isOwner&&<select value={mediaType} onChange={e=>changeMedia(e.target.value)} title="Tipo da sala (só o dono muda)"
           className="ml-2 text-xs rounded-lg bg-white/10 border border-white/10 px-2 py-1 outline-none">
@@ -661,16 +661,16 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         {conn&&<span className="text-xs text-amber-300 ml-2 animate-pulse">🔄 Reconectando áudio…</span>}
         {err&&<span className="text-xs text-red-400 ml-2">{err}</span>}
         {unreadTotal>0&&<span className="ml-2 text-xs bg-red-500 text-white font-bold rounded-full px-2 py-0.5 animate-pulse">💬 {unreadTotal} não lida{unreadTotal>1?'s':''}</span>}</div>
-      {official&&!me.is_admin&&<div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
+      {official&&!me.is_admin&&<div className="room-banner mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-cyan-500/10 border border-cyan-400/40 px-3 py-2 text-sm">
         <span className="font-semibold">🎯 Missão de chegada: responda o Global 🤖 3x em inglês no chat e ganhe 20 🪙</span>
         <span aria-label={`Progresso ${missionN} de 3`}>{'●'.repeat(missionN)}{'○'.repeat(3-missionN)} {missionN}/3</span>
         {missionN>=3&&<span className="text-emerald-300 font-bold">✅ Resgate na carteira 🪙</span>}
-        <span className="text-xs text-cyan-200">{encontroText()}</span>
+        <span className="room-banner-extra text-xs text-cyan-200">{encontroText()}</span>
         <button onClick={()=>{const v=!botVoice;setBotVoiceState(v);setBotVoice(v)}}
           title={botVoice?'Silenciar a voz do Global 🤖':'Ouvir a voz do Global 🤖'}
           className="ml-auto rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-xs font-bold">
           {botVoice?'🔊 Voz do Global':'🔇 Voz do Global'}</button></div>}
-      {mediaIssue&&mediaType!=='text'&&!iAmMuted&&<div role="alert" className="mb-2 rounded-xl bg-amber-500/15 border border-amber-400/50 px-3 py-2.5 text-sm">
+      {mediaIssue&&mediaType!=='text'&&!iAmMuted&&<div role="alert" className="room-banner mb-2 rounded-xl bg-amber-500/15 border border-amber-400/50 px-3 py-2.5 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <b className="text-amber-200">🎙️ {mediaIssue.title}</b>
           <button onClick={()=>mediaIssue.action==='share'?share():retryMedia('full')}
@@ -689,7 +689,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       {watchPerson&&<WatchPanel p={watchPerson} self={watchId===me.id} onClose={()=>setWatchId(null)}/>}
       {iAmMuted&&<p className="text-sm font-semibold text-red-300 bg-red-500/15 border border-red-400/40 rounded-xl px-3 py-2 mb-2">🔇 Você foi silenciado pelo moderador — está só assistindo (sem voz, câmera, chat ou ações) até ser desmutado.</p>}
       {mediaType==='text'&&<p className="text-sm text-gray-400 mb-2">💬 Sala só de texto — converse no chat ao lado e jogue em grupo ou sozinho 🎮</p>}
-      {layout==='grid'&&<div className="flex-1 min-h-0 grid gap-2 sm:gap-3"
+      {layout==='grid'&&<div className="room-grid flex-1 min-h-0 grid gap-2 sm:gap-3"
         style={{gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gridTemplateRows:`repeat(${rows},minmax(0,1fr))`}}>
         {displayPeople.map(p=>tileFor(p,'grid',gridAvatar))}
       </div>}
@@ -701,12 +701,12 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
       </div>}
       {layout==='spotlight'&&featured&&<div className="flex-1 min-h-0 flex flex-col gap-2">
         <div className="flex-1 min-h-0">{tileFor(featured,'spot',110)}</div>
-        {n>1&&<div className="shrink-0 flex gap-2 overflow-x-auto pb-1">
+        {n>1&&<div className="room-strip shrink-0 flex gap-2 overflow-x-auto pb-1">
           {displayPeople.filter(p=>p.user_id!==featured.user_id).map(p=>
             <div key={p.user_id} className="w-44 sm:w-52 h-28 sm:h-32 shrink-0">{tileFor(p,'strip',44)}</div>)}
         </div>}
       </div>}
-      <div className="relative flex flex-wrap justify-center gap-2 sm:gap-3 pt-3">
+      <div className="room-controls relative flex flex-wrap justify-center gap-2 sm:gap-3 pt-3">
         {layoutOpen&&<div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-30 glass bg-[#0B0F19] rounded-2xl p-2 shadow-2xl w-60">
           <p className="text-xs text-gray-400 px-2 pb-1.5">Forma de ver as pessoas</p>
           {LAYOUTS.map(({id,label,desc,Icon})=><button key={id} onClick={()=>pickLayout(id)}
@@ -731,7 +731,7 @@ export default function Room({room,me,unreadTotal=0,onLeave,onProfile,leaveRef})
         <Games channelRef={chRef} me={me} isOwner={isOwner} people={people} disabled={iAmMuted}/>
         <button onClick={toggleSom} title={mudo?'Ativar sons':'Silenciar sons'} className={btn(!mudo)}>{mudo?<VolumeX/>:<Volume2/>}</button>
         <button onClick={leave} className="rounded-full p-3 bg-red-600"><PhoneOff/></button></div></div>
-    <div className="lg:w-96 h-64 lg:h-auto glass flex flex-col p-3 min-h-0">
+    <div className="room-chat lg:w-96 h-64 lg:h-auto glass flex flex-col p-3 min-h-0">
       {canMod&&bans.length>0&&<div className="mb-2 rounded-xl bg-red-500/10 border border-red-400/30 p-2 space-y-1.5">
         <b className="text-xs text-red-300 flex items-center gap-1"><Ban size={13}/>Removidos / banidos</b>
         {bans.map(b=>{const kickAtivo=b.type==='kick'&&b.until&&new Date(b.until)>new Date()

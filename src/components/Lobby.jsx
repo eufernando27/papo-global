@@ -46,7 +46,7 @@ export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
   const shown=alive.filter(r=>(r.is_official||((lang==='Todos'||r.language===lang)&&(lvl==='Qualquer nível'||r.level===lvl||r.level==='Qualquer nível')))&&(r.topic+r.language).toLowerCase().includes(q.toLowerCase()))
     .sort((a,b)=>((b.is_official?1:0)-(a.is_official?1:0))||((a.official_slot||99)-(b.official_slot||99))||((vipOrUltra(b.owner)?1:0)-(vipOrUltra(a.owner)?1:0)))
   const pill=on=>`px-4 py-1.5 rounded-full text-sm whitespace-nowrap ${on?'neon text-white':'bg-white/10 hover:bg-white/20'}`
-  return <div className="p-4 max-w-6xl mx-auto space-y-4">
+  return <div className="lobby-root p-4 max-w-6xl mx-auto space-y-4">
     <div className="relative"><Search size={18} className="absolute left-3 top-3.5 text-gray-400"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar por tópico ou idioma" className="w-full rounded-xl bg-white/5 border border-white/10 pl-10 pr-4 py-3 outline-none focus:border-cyan-400"/></div>
     <div className="flex gap-2 overflow-x-auto pb-1">{['Todos',...LANGS].map(l=><button key={l} onClick={()=>setLang(l)} className={pill(lang===l)}>{l} ({count(l)})</button>)}</div>
     <div className="flex gap-2 overflow-x-auto pb-1">{['Qualquer nível',...LEVELS].map(l=><button key={l} onClick={()=>setLvl(l)} className={pill(lvl===l)}>{l}</button>)}</div>
@@ -57,7 +57,7 @@ export default function Lobby({me,onJoin,onRequireAuth,onProfile}){
         :<p className="text-gray-500">Nenhuma sala ativa. Crie a primeira!</p>)}
       {shown.map(r=>{const ps=present(r),full=ps.length>=r.max_participants,vip=vipOrUltra(r.owner),ultra=ultraActive(r.owner),empty=emptyFor(r)
         return <div key={r.id} className={`glass rounded-2xl p-4 space-y-3 ${r.theme?`theme-${r.theme}`:''} ${frameClass(r.frame_style)} ${vip&&!r.frame_style?'border-amber-400 shadow-[0_0_20px_rgba(251,191,36,.35)]':''}`}>
-          {r.cover_url&&<img src={r.cover_url} className="w-full h-28 object-cover rounded-xl"/>}
+          {r.cover_url&&<img src={r.cover_url} className="lobby-cover w-full h-28 object-cover rounded-xl"/>}
           <div className="flex justify-between text-xs"><span className="text-cyan-300">{r.language} · {r.level}</span>
             <span className="flex gap-2 items-center">
               <span className="rounded-full bg-white/10 px-2 py-0.5" title={mediaMeta(r.media_type).desc}>

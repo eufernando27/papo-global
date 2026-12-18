@@ -61,10 +61,17 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     const scores={}
     if(mode==='group')peopleRef.current.forEach(p=>scores[p.user_id]={name:p.profiles?.display_name||'Jogador',pts:0})
     else scores[me.id]={name:me.display_name,pts:0}
+    // Nada começa de surpresa: nasce em 'ready' (sem rodada/tempo);
+    // o anfitrião toca ▶️ Iniciar e aí o cronômetro passa a valer.
     const g={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),type,mode,
-      phase:'playing',round:0,total:ROUNDS[type],scores,hostName:me.display_name,
-      deadline:ROUND_MS[type]?Date.now()+ROUND_MS[type]:null}
-    g.q=buildRound(g,0);publish(g);setGuess('')}
+      phase:'ready',round:0,total:ROUNDS[type],scores,hostName:me.display_name,
+      deadline:null,q:null}
+    publish(g);setGuess('')}
+  const beginGame=()=>{const g=gameRef.current
+    if(!g||g.phase!=='ready'||!(g.mode==='solo'||isOwner))return
+    const ng={...g,phase:'playing',
+      deadline:ROUND_MS[g.type]?Date.now()+ROUND_MS[g.type]:null}
+    ng.q=buildRound(ng,0);publish(ng);setGuess('')}
   const endGame=()=>{const g=gameRef.current
     if(g?.mode==='group'&&isOwner)send('game-end',{id:g.id})
     secretRef.current=null;publish(null)}
@@ -160,7 +167,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     const onState=({payload})=>{if(isOwner||!payload)return
       if(gameRef.current?.mode==='solo')return // não interrompe jogo solo
       gameRef.current=payload;setGame(payload);setSoloNew(null)
-      if(payload.phase==='playing'&&seenRef.current!==payload.id){
+      if((payload.phase==='playing'||payload.phase==='ready')&&seenRef.current!==payload.id){
         seenRef.current=payload.id;if(!disabledRef.current)setOpen(true)}}
     const onAnswer=({payload})=>{const g=gameRef.current
       if(isOwner&&g?.mode==='group'&&payload?.gameId===g.id)
@@ -183,7 +190,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
   const secs=game?.deadline?Math.max(0,Math.ceil((game.deadline-now)/1000)):null
   const ranking=game?Object.entries(game.scores).sort((a,b)=>b[1].pts-a[1].pts):[]
   const meta=GAMES.find(x=>x.id===game?.type)
-  const myAnswered=game?.type==='quiz'&&game.q.answeredNames.includes(me.display_name)
+  const myAnswered=game?.type==='quiz'&&game.q?.answeredNames.includes(me.display_name)
 
   return <>
     <button onClick={()=>!disabled&&setOpen(!open)} disabled={disabled} title={disabled?'Silenciado pelo moderador':'Jogos de inglês'}
@@ -192,12 +199,12 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
     {open&&createPortal(<div className="fixed inset-0 z-[90] flex items-stretch sm:items-center justify-center bg-black/70 backdrop-blur-sm"
       style={{height:'100dvh',paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)'}}
       onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
-      <div className="glass bg-[#0B0F19]/95 sm:rounded-3xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[92dvh] overflow-y-auto overscroll-contain border-fuchsia-400/40 shadow-2xl">
-        <div className="sticky top-0 z-10 flex justify-between items-center bg-[#0B0F19]/95 backdrop-blur px-5 py-4 border-b border-white/10">
+      <div className="games-panel glass bg-[#0B0F19]/95 sm:rounded-3xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[92dvh] overflow-y-auto overscroll-contain border-fuchsia-400/40 shadow-2xl">
+        <div className="games-head sticky top-0 z-10 flex justify-between items-center bg-[#0B0F19]/95 backdrop-blur px-5 py-4 border-b border-white/10">
           <h2 className="text-xl font-extrabold">🎮 Jogos de inglês</h2>
           <button onClick={()=>setOpen(false)} aria-label="Fechar jogos"
             className="rounded-full bg-white/10 hover:bg-white/20 p-2.5 shrink-0"><X size={22}/></button></div>
-        <div className="p-5 space-y-4">
+        <div className="games-body p-5 space-y-4">
 
         {!game&&!soloNew&&<>
           <label className="text-sm text-gray-400 flex items-center gap-2">Nível das palavras
@@ -262,7 +269,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
             <span className="text-gray-400">Rodada {Math.min(game.round+1,game.total)}/{game.total}
               {secs!==null&&game.phase!=='finished'&&<b className={secs<=5?'text-red-400':'text-cyan-300'}> · ⏱️ {secs}s</b>}</span></div>
 
-          {game.phase!=='finished'&&game.type==='quiz'&&<div className="space-y-3">
+          {game.q&&game.phase!=='finished'&&game.type==='quiz'&&<div className="space-y-3">
             <p className="text-center text-sm text-gray-400">{game.q.promptLang}</p>
             <p className="text-center text-3xl font-extrabold">{game.q.prompt}</p>
             <div className="grid grid-cols-2 gap-2">
@@ -278,7 +285,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
                 `Responderam: ${game.q.answeredNames.length?game.q.answeredNames.join(', '):'ninguém ainda'}`}</p>}
           </div>}
 
-          {game.phase!=='finished'&&game.type==='scramble'&&<div className="space-y-3 text-center">
+          {game.q&&game.phase!=='finished'&&game.type==='scramble'&&<div className="space-y-3 text-center">
             <p className="text-sm text-gray-400">Dica: <b className="text-cyan-300">{game.q.hint}</b>
               {' '}· nível {['','iniciante','intermediário','avançado'][game.q.level]}</p>
             <p className="text-4xl font-extrabold tracking-[.3em]">{game.q.scrambled}</p>
@@ -297,7 +304,7 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
                   :`⏰ Ninguém acertou. Era: ${game.q.answer}`}</p>}
           </div>}
 
-          {game.phase!=='finished'&&game.type==='hangman'&&<div className="space-y-3 text-center">
+          {game.q&&game.phase!=='finished'&&game.type==='hangman'&&<div className="space-y-3 text-center">
             <p className="text-5xl">{['😀','😐','😟','😖','😱','💀','☠️'][game.q.wrong.length]}</p>
             <p className="text-sm text-gray-400">Dica: <b className="text-cyan-300">{game.q.hint}</b>
               {' '}· erros: {game.q.wrong.length}/{MAX_WRONG}
@@ -321,6 +328,19 @@ export default function Games({channelRef,me,isOwner,people,disabled=false}){
             <Trophy size={44} className="mx-auto text-amber-400"/>
             <p className="text-xl font-extrabold">
               {ranking[0]?`🏆 ${ranking[0][1].name} venceu com ${ranking[0][1].pts} pontos!`:'Fim de jogo!'}</p>
+          </div>}
+
+          {game.phase==='ready'&&<div className="text-center space-y-3 py-4">
+            <p className="text-5xl">{meta?.emoji}</p>
+            <p className="text-gray-300">{meta?.desc}</p>
+            {isHost
+              ?<><p className="text-xs text-gray-500">Todo mundo pronto? O tempo só
+                  começa quando você tocar em iniciar.</p>
+                <button onClick={beginGame}
+                  className="neon text-white rounded-2xl px-8 py-3.5 font-extrabold text-lg">
+                  ▶️ Iniciar</button></>
+              :<p className="font-bold text-amber-300 animate-pulse">
+                  ⏳ Prepare-se! {game.hostName} vai iniciar o jogo…</p>}
           </div>}
 
           <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-1">

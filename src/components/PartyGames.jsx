@@ -53,7 +53,7 @@ const PartyGames=forwardRef(function PartyGames(
     const payload={gameId:g.id,round:g.round,to,...data}
     if(to===me.id)setMySecret(payload)
     send('party-secret',payload)}
-  const sendSecrets=g=>{const s=secretRef.current;if(!s)return
+  const sendSecrets=g=>{const s=secretRef.current;if(!s||!g.q)return
     if(g.type==='draw')sendSecret(g,g.q.drawerId,{kind:'draw',word:s.word[0],hint:s.word[1]})
     if(g.type==='impostor')g.players.forEach(p=>sendSecret(g,p.id,
       p.id===s.impostorId?{kind:'impostor',impostor:true,category:s.category}
@@ -95,15 +95,24 @@ const PartyGames=forwardRef(function PartyGames(
     const scores={};players.forEach(p=>scores[p.id]={name:p.name,pts:0})
     secretRef.current={used:[],strokes:[]}
     const total=type==='draw'?Math.min(players.length,6):type==='impostor'?3:1
+    // Desenhe/Impostor têm cronômetro: nascem em 'ready' (sem rodada,
+    // sem tempo, sem carta secreta) — o dono toca ▶️ Iniciar e aí vale.
+    // Conecta 4 não tem tempo: começa direto.
+    const timed=type!=='connect4'
     const g={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),type,
-      phase:'playing',round:0,total,players,scores,hostName:me.display_name,
-      deadline:type==='draw'?Date.now()+DRAW_MS:type==='impostor'?Date.now()+CLUE_MS:null}
+      phase:timed?'ready':'playing',round:0,total,players,scores,
+      hostName:me.display_name,deadline:null,q:null}
     if(type==='connect4'){
       g.q={board:Array.from({length:6},()=>Array(7).fill(0)),
         turnId:opts.firstId||players[0].id,queue,lastMove:null,
         winnerId:null,winnerName:null,draw:false,winCells:null}}
-    else g.q=setupRound(g,0)
-    setInput('');setMySecret(null);publish(g);sendSecrets(g);setOpen(true)}
+    setInput('');setMySecret(null);publish(g);setOpen(true)}
+  const beginGame=()=>{const g=gameRef.current
+    if(!g||g.phase!=='ready'||!ownerRef.current)return
+    const ng={...g,phase:'playing',
+      deadline:g.type==='draw'?Date.now()+DRAW_MS:Date.now()+CLUE_MS}
+    ng.q=setupRound(ng,0);setInput('');setMySecret(null)
+    publish(ng);sendSecrets(ng)}
   useImperativeHandle(ref,()=>({start,openGame:()=>setOpen(true)}))
   const endGame=()=>{const g=gameRef.current
     if(g&&ownerRef.current)send('party-end',{id:g.id})
@@ -256,7 +265,7 @@ const PartyGames=forwardRef(function PartyGames(
         if(!prev||prev.id!==payload.id||prev.round!==payload.round){
           strokesRef.current=[];setStrokesVer(v=>v+1);setMySecret(null);setInput('')}
         gameRef.current=payload;setGame(payload)
-        if(payload.phase==='playing'&&seenRef.current!==payload.id){
+        if((payload.phase==='playing'||payload.phase==='ready')&&seenRef.current!==payload.id){
           seenRef.current=payload.id
           if(!disabledRef.current&&!soloRef.current)setOpen(true)}})
       .on('broadcast',{event:'party-action'},({payload})=>{
@@ -320,12 +329,12 @@ const PartyGames=forwardRef(function PartyGames(
     {open&&createPortal(<div className="fixed inset-0 z-[95] flex items-stretch sm:items-center justify-center bg-black/70 backdrop-blur-sm"
       style={{height:'100dvh',paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)'}}
       onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
-      <div className="glass bg-[#0B0F19]/95 sm:rounded-3xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[92dvh] overflow-y-auto overscroll-contain border-fuchsia-400/40 shadow-2xl">
-        <div className="sticky top-0 z-10 flex justify-between items-center bg-[#0B0F19]/95 backdrop-blur px-5 py-4 border-b border-white/10">
+      <div className="games-panel glass bg-[#0B0F19]/95 sm:rounded-3xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[92dvh] overflow-y-auto overscroll-contain border-fuchsia-400/40 shadow-2xl">
+        <div className="games-head sticky top-0 z-10 flex justify-between items-center bg-[#0B0F19]/95 backdrop-blur px-5 py-4 border-b border-white/10">
           <h2 className="text-xl font-extrabold">{meta.emoji} {meta.label}</h2>
           <button onClick={()=>setOpen(false)} aria-label="Fechar jogo"
             className="rounded-full bg-white/10 hover:bg-white/20 p-2.5 shrink-0"><X size={22}/></button></div>
-        <div className="p-5 space-y-4">
+        <div className="games-body p-5 space-y-4">
           <div className="flex justify-between text-sm">
             <span className="text-gray-400">{game.type==='connect4'?'Duelo em dupla 🔴'
               :`Rodada ${Math.min(game.round+1,game.total)}/${game.total}`}</span>
@@ -335,7 +344,7 @@ const PartyGames=forwardRef(function PartyGames(
           {!iPlay&&<p className="text-center text-xs text-amber-300">
             👀 Você está assistindo — entra no próximo jogo!</p>}
 
-          {game.type==='draw'&&game.phase!=='finished'&&<>
+          {game.type==='draw'&&game.q&&game.phase!=='finished'&&<>
             {game.q.drawerId===me.id
               ?<p className="text-center">🎨 Você desenha: <b className="text-2xl text-cyan-300">
                   {secret?.word||'...'}</b>
@@ -371,7 +380,7 @@ const PartyGames=forwardRef(function PartyGames(
                 :<> · ninguém acertou 😅</>}</p>}
           </>}
 
-          {game.type==='impostor'&&game.phase!=='finished'&&<>
+          {game.type==='impostor'&&game.q&&game.phase!=='finished'&&<>
             <p className="text-center text-sm text-gray-400">Categoria:
               <b className="text-cyan-300"> {game.q.category}</b></p>
             {secret?.impostor
@@ -456,6 +465,20 @@ const PartyGames=forwardRef(function PartyGames(
             <Trophy size={44} className="mx-auto text-amber-400"/>
             <p className="text-xl font-extrabold">
               {ranking[0]?`🏆 ${ranking[0][1].name} venceu com ${ranking[0][1].pts} pontos!`:'Fim de jogo!'}</p>
+          </div>}
+
+          {game.phase==='ready'&&<div className="text-center space-y-3 py-4">
+            <p className="text-5xl">{meta.emoji}</p>
+            <p className="text-gray-300">{meta.desc}</p>
+            <p className="text-sm text-gray-400">Jogando: {game.players.map(p=>p.name).join(', ')}</p>
+            {isOwner
+              ?<><p className="text-xs text-gray-500">Todo mundo pronto? O tempo só
+                  começa quando você tocar em iniciar.</p>
+                <button onClick={beginGame}
+                  className="neon text-white rounded-2xl px-8 py-3.5 font-extrabold text-lg">
+                  ▶️ Iniciar</button></>
+              :<p className="font-bold text-amber-300 animate-pulse">
+                  ⏳ Prepare-se! {game.hostName} vai iniciar o jogo…</p>}
           </div>}
 
           <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-1">
@@ -553,7 +576,7 @@ function DrawBoard({strokes,ver,canDraw,onStroke,onClear}){
     <canvas ref={canvasRef} width={W} height={H}
       onPointerDown={down} onPointerMove={move} onPointerUp={up}
       onPointerCancel={up} onPointerLeave={up}
-      className={`w-full rounded-2xl bg-white ${canDraw?'cursor-crosshair':''}`}
+      className={`draw-board w-full rounded-2xl bg-white ${canDraw?'cursor-crosshair':''}`}
       style={{touchAction:'none',aspectRatio:`${W}/${H}`}}/>
   </div>
 }

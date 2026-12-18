@@ -187,13 +187,26 @@ function Sentence({level,onFinish,onBack}){
 
 export default function SoloGame({type,level,onFinish,onBack}){
   const meta=SOLO_GAMES.find(g=>g.id===type)
+  // Nada começa de surpresa: cronômetro/voz só depois do ▶️ Iniciar.
+  const [started,setStarted]=useState(false)
+  useEffect(()=>setStarted(false),[type])
   return <div className="space-y-3">
     <div className="flex justify-between items-center text-sm">
       <span>{meta?.emoji} <b>{meta?.label}</b> · individual 👤</span>
       <button onClick={onBack} className="text-gray-400 hover:text-white flex items-center gap-1">
         <ArrowLeft size={15}/>Sair</button></div>
+    {!started&&<div className="text-center space-y-3 py-4">
+      <p className="text-5xl">{meta?.emoji}</p>
+      <p className="text-gray-300">{meta?.desc}</p>
+      <p className="text-xs text-gray-500">Prepare-se — o tempo só começa quando você tocar em iniciar.</p>
+      <button onClick={()=>setStarted(true)}
+        className="neon text-white rounded-2xl px-8 py-3.5 font-extrabold text-lg">
+        ▶️ Iniciar</button>
+    </div>}
+    {started&&<>
     {type==='memory'&&<Memory level={level} onFinish={onFinish} onBack={onBack}/>}
     {type==='listen'&&<Listen level={level} onFinish={onFinish} onBack={onBack}/>}
     {type==='sentence'&&<Sentence level={level} onFinish={onFinish} onBack={onBack}/>}
+    </>}
   </div>
 }
