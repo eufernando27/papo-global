@@ -207,8 +207,8 @@ export default function App(){
       <button onClick={openSalas} className={tab(lobbyOpen||(!room&&view==='lobby'))}>Salas</button>
       <button onClick={goClub} title={livesNow.length?`${livesNow.length} live(s) ao vivo agora no Club 🔴`:'Club — lives da comunidade'}
         className={`relative ${!room&&view==='club'?'ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}`}><Radio size={16}/>Club
-        {livesNow.length>0&&<span className="absolute -top-2 -right-2 flex items-center gap-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 animate-pulse shadow-[0_0_12px_rgba(220,38,38,.8)]">
-          <span className="w-1.5 h-1.5 rounded-full bg-white"/>AO VIVO{livesNow.length>1?` ${livesNow.length}`:''}</span>}</button>
+        {livesNow.length>0&&<span className="ml-1 flex items-center gap-1 rounded-full bg-red-600 text-white text-[9px] leading-none font-extrabold px-1.5 py-1 animate-pulse shadow-[0_0_12px_rgba(220,38,38,.8)] whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0"/>AO VIVO{livesNow.length>1?` ${livesNow.length}`:''}</span>}</button>
       <button onClick={()=>goShop()} className={!room&&view==='shop'
         ?'rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center text-white bg-gradient-to-r from-fuchsia-600 to-pink-500'
         :tab(false)}>🛍️ Loja</button>
