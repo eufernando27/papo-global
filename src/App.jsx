@@ -10,7 +10,7 @@ import ProfileView from './components/ProfileView'
 import Avatar from './components/Avatar'
 import Logo from './components/Logo'
 import {ShoutBanner,AdminPanel} from './components/Admin'
-import {initSom,somDm,somMudo,setSomMudo,somDiamantes,somCurtidaRecebida,somSeguidorNovo} from './lib/sound'
+import {initSom,somDm,somMudo,setSomMudo,somDiamantes,somCurtidaRecebida,somSeguidorNovo,somLiveComecou} from './lib/sound'
 import {CreateRoom,Profile} from './components/Modals'
 import Wallet from './components/Wallet'
 import Shop from './components/Shop'
@@ -24,6 +24,9 @@ export default function App(){
   const [profileUser,setProfileUser]=useState(null),[dmTarget,setDmTarget]=useState(null)
   const [wallet,setWallet]=useState(null),[toast,setToast]=useState(null),[toastWallet,setToastWallet]=useState(false)
   const [arrivalsNew,setArrivalsNew]=useState(0) // chegadas na sala oficial (admin)
+  const [livesNow,setLivesNow]=useState([]),[liveToast,setLiveToast]=useState(null) // lives ativas no Club 🔴
+  const knownLivesRef=useRef(null),viewRef=useRef('lobby'),roomRef=useRef(null)
+  useEffect(()=>{viewRef.current=view;roomRef.current=room},[view,room])
   const [shopFocus,setShopFocus]=useState(null)
   const [lobbyOpen,setLobbyOpen]=useState(false)
   const diamondsRef=useRef(null)
@@ -68,6 +71,46 @@ export default function App(){
     ch.on('presence',{event:'sync'},()=>setOnline(Object.values(ch.presenceState()).map(a=>a[0]))).subscribe()
     return()=>{supabase.removeChannel(ch);setOnline([])}},[isGuest])
 
+  // 🔴 Lives ativas no Club: UMA assinatura global no App alimenta
+  // o selo "AO VIVO" do botão Club, o banner do lobby e o aviso
+  // (toast clicável + som) quando uma live nova começa. Visitante
+  // não tem Realtime: polling de 15s, igual ao resto do modo guest.
+  // Não avisa o próprio host, não repete a mesma live e não avisa
+  // quem já está na aba Club vendo a lista.
+  useEffect(()=>{if(!me&&!isGuest)return
+    let alive=true
+    const load=async()=>{const since=new Date(Date.now()-12*3600e3).toISOString()
+      const {data}=await supabase.from('lives')
+        .select('id,host_id,title,started_at,host:profiles!lives_host_id_fkey(display_name)')
+        .eq('active',true).gte('started_at',since)
+        .order('started_at',{ascending:false})
+      if(!alive)return
+      const list=data||[]
+      if(knownLivesRef.current===null){ // 1ª carga: só registra, sem aviso
+        knownLivesRef.current=new Set(list.map(l=>l.id))
+      }else{
+        const novas=list.filter(l=>!knownLivesRef.current.has(l.id)
+          &&l.host_id!==me?.id
+          &&Date.now()-new Date(l.started_at).getTime()<5*60e3)
+        list.forEach(l=>knownLivesRef.current.add(l.id))
+        if(novas.length&&!(viewRef.current==='club'&&!roomRef.current)){
+          const l=novas[0]
+          setLiveToast({id:l.id,host:l.host?.display_name||'Alguém',title:l.title})
+          somLiveComecou() // respeita o mudo do site e o silencioso
+          try{navigator.vibrate?.([80,60,80])}catch{}}
+      }
+      setLivesNow(list)}
+    load()
+    if(isGuest){const iv=setInterval(load,15000)
+      return()=>{alive=false;clearInterval(iv)}}
+    const ch=supabase.channel('lives-global')
+      .on('postgres_changes',{event:'*',schema:'public',table:'lives'},load)
+      .subscribe()
+    const iv=setInterval(load,60000) // rede de segurança p/ live esquecida aberta
+    return()=>{alive=false;supabase.removeChannel(ch);clearInterval(iv)}},
+    [me?.id,isGuest])
+  useEffect(()=>{if(!liveToast)return
+    const t=setTimeout(()=>setLiveToast(null),9000);return()=>clearTimeout(t)},[liveToast])
   useEffect(()=>initSom(),[])
   useEffect(()=>{if(!room)setLobbyOpen(false)},[room])
   // Badge vermelho de DM não lida: contagem por remetente, ao vivo.
@@ -124,6 +167,10 @@ export default function App(){
     const t=setTimeout(()=>setToast(null),toastWallet?9000:3800);return()=>clearTimeout(t)},[toast,toastWallet])
   const toastEl=toast&&<div onClick={toastWallet?()=>{setToast(null);setModal('wallet')}:undefined}
     className={`coin-toast fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] glass bg-[#0B0F19]/95 border-amber-400/50 rounded-full px-5 py-2.5 font-bold text-sm shadow-[0_0_24px_rgba(251,191,36,.35)] max-w-[92vw] text-center ${toastWallet?'cursor-pointer animate-pulse':''}`}>{toast}{toastWallet&&<span className="block text-xs text-amber-300">Toque para resgatar 👆</span>}</div>
+  const liveToastEl=liveToast&&<button onClick={()=>{setLiveToast(null);goClub()}}
+    className="coin-toast fixed bottom-20 left-1/2 -translate-x-1/2 z-[85] bg-red-600/95 border border-red-300/60 rounded-2xl px-5 py-3 font-bold text-sm text-white shadow-[0_0_28px_rgba(220,38,38,.55)] max-w-[92vw] text-center">
+    🔴 {liveToast.host} entrou ao vivo agora!
+    <span className="block text-xs font-semibold text-red-100 truncate">“{liveToast.title}” — toque para assistir 👆</span></button>
   const walletEl=modal==='wallet'&&me&&<Wallet me={me} onClose={()=>{setModal(null);loadWallet();loadMe()}}
     onOpenShop={()=>{setModal(null);loadWallet();loadMe();goShop()}}/>
   // Alerta do dono: badge no botão Admin quando alguém chega na
@@ -158,7 +205,10 @@ export default function App(){
         className="flex items-center gap-2 mr-auto">
         <Logo size={32}/><span className="hidden min-[480px]:inline text-lg sm:text-xl font-extrabold bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">Papo Global</span></button>
       <button onClick={openSalas} className={tab(lobbyOpen||(!room&&view==='lobby'))}>Salas</button>
-      <button onClick={goClub} className={!room&&view==='club'?'ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}><Radio size={16}/>Club</button>
+      <button onClick={goClub} title={livesNow.length?`${livesNow.length} live(s) ao vivo agora no Club 🔴`:'Club — lives da comunidade'}
+        className={`relative ${!room&&view==='club'?'ultra rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center':tab(false)}`}><Radio size={16}/>Club
+        {livesNow.length>0&&<span className="absolute -top-2 -right-2 flex items-center gap-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 animate-pulse shadow-[0_0_12px_rgba(220,38,38,.8)]">
+          <span className="w-1.5 h-1.5 rounded-full bg-white"/>AO VIVO{livesNow.length>1?` ${livesNow.length}`:''}</span>}</button>
       <button onClick={()=>goShop()} className={!room&&view==='shop'
         ?'rounded-xl px-3 sm:px-4 py-2 text-sm font-bold flex gap-1 items-center text-white bg-gradient-to-r from-fuchsia-600 to-pink-500'
         :tab(false)}>🛍️ Loja</button>
@@ -182,7 +232,7 @@ export default function App(){
     {children}</div>
   const lobbyOverlayEl=lobbyOpen&&room&&me&&overlayShell('Salas',()=>setLobbyOpen(false),
     <Lobby me={me} onJoin={switchRoom} onRequireAuth={requireAuth} onProfile={openProfile}/>)
-  const modalsEl=<>{lobbyOverlayEl}{socialEl}{profileEl}{walletEl}{toastEl}
+  const modalsEl=<>{lobbyOverlayEl}{socialEl}{profileEl}{walletEl}{toastEl}{liveToastEl}
     {modal==='create'&&me&&<CreateRoom me={me} onClose={()=>setModal(null)} onCreated={switchRoom}/>}
     {modal==='admin'&&me?.is_admin&&<AdminPanel me={me} online={online} onProfile={openProfile} onClose={()=>setModal(null)}/>}
     {modal==='profile'&&me&&<Profile me={me} onClose={()=>setModal(null)} onDone={loadMe} openShop={openCafe} openClub={goClub}/>}</>
@@ -197,6 +247,16 @@ export default function App(){
       <span>👀 <b>Modo visitante:</b> você pode ver as salas, lives e quem está online. Para conversar por voz e vídeo, crie sua conta grátis.</span>
       <button onClick={()=>goAuth('up')} className="neon text-white rounded-xl px-4 py-2 font-bold ml-auto">Criar conta grátis</button></div></div>}
     {view!=='shop'&&<ShoutBanner/>}
+    {view==='lobby'&&livesNow.length>0&&<div className="px-4 pt-4 max-w-6xl mx-auto">
+      <button onClick={goClub}
+        className="w-full text-left rounded-2xl px-4 py-3.5 flex items-center gap-3 flex-wrap bg-gradient-to-r from-red-700/70 via-red-600/50 to-fuchsia-700/50 border border-red-400/50 shadow-[0_0_24px_rgba(220,38,38,.35)] hover:brightness-110">
+        <span className="flex items-center gap-1.5 rounded-full bg-red-600 text-white text-xs font-extrabold px-2.5 py-1 animate-pulse">
+          <span className="w-2 h-2 rounded-full bg-white"/>AO VIVO</span>
+        <span className="text-sm sm:text-base font-bold">
+          🔴 {livesNow.length===1?'1 live rolando agora':`${livesNow.length} lives rolando agora`}
+          <span className="font-semibold text-red-100"> — {livesNow.slice(0,3).map(l=>l.host?.display_name||'Alguém').join(', ')}{livesNow.length>3?' e mais':''}</span></span>
+        <span className="ml-auto bg-white text-red-700 rounded-xl px-4 py-2 text-sm font-extrabold">▶ Entrar</span>
+      </button></div>}
     {view==='club'
       ?<Club me={me} openShop={()=>goShop('vip')} onRequireAuth={requireAuth} onProfile={openProfile}/>
       :view==='shop'
