@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
 import {resilientPeer} from '../lib/peer'
-import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2} from 'lucide-react'
+import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2,MonitorUp,MonitorOff,Clapperboard} from 'lucide-react'
 import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
+import {StudioOverlay,StudioPanel,loadStudio,defaultStudio,QUICK_REACTIONS} from './LiveStudio'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {somAlguemEntrou,somSairSala} from '../lib/sound'
 
@@ -23,7 +24,12 @@ function Stage({me,live,hosting,onExit}){
   const [err,setErr]=useState(''),[conn,setConn]=useState(null),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
   const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
+  const [sharing,setSharing]=useState(false),[screenMode,setScreenMode]=useState(false)
+  const [studioOpen,setStudioOpen]=useState(false)
+  const [studio,setStudio]=useState(()=>hosting?loadStudio():defaultStudio())
+  const [stickers,setStickers]=useState([])
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
+  const studioRef=useRef(studio);studioRef.current=studio
   useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
 
@@ -43,12 +49,24 @@ function Stage({me,live,hosting,onExit}){
       .on('presence',{event:'leave'},({key})=>{
         if(hosting&&key!==me.id&&Date.now()-c.presenceDesde>3000)somSairSala()})
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
+      .on('broadcast',{event:'studio'},({payload})=>{if(!hosting&&payload)setStudio(payload)})
+      .on('broadcast',{event:'studio-request'},()=>{if(hosting){
+        ch.send({type:'broadcast',event:'studio',payload:studioRef.current})
+        ch.send({type:'broadcast',event:'stage-mode',
+          payload:{screen:!!R.current.screen}})}})
+      .on('broadcast',{event:'stage-mode'},({payload})=>{if(!hosting)setScreenMode(!!payload.screen)})
+      .on('broadcast',{event:'sticker'},({payload})=>{
+        setStickers(s=>[...s.slice(-14),payload])
+        setTimeout(()=>setStickers(s=>s.filter(x=>x.id!==payload.id)),4100)})
+      .on('broadcast',{event:'recall'},()=>{if(!hosting)c.callHost?.(true)})
       .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
         p=>{if(!p.new.active&&!hosting){c.markEnded?.();setConn(null);setEnded(true)}})
       .on('postgres_changes',{event:'DELETE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
         ()=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(true);setEnded(true)}})
-      .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({id:me.id,name:me.display_name,host:hosting})})
+      .subscribe(s=>{if(s==='SUBSCRIBED'){ch.track({id:me.id,name:me.display_name,host:hosting})
+        if(hosting)ch.send({type:'broadcast',event:'studio',payload:studioRef.current})
+        else ch.send({type:'broadcast',event:'studio-request',payload:{}})}})
     c.ch=ch
     ;(async()=>{
       if(hosting){
@@ -57,13 +75,13 @@ function Stage({me,live,hosting,onExit}){
         catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)}
           catch{return setErr('Sem acesso ao microfone/câmera. Permita no navegador e tente de novo.')}}
         if(dead){local.getTracks().forEach(t=>t.stop());return}
-        c.local=local;setStream(local)
+        c.local=local;c.out=local;setStream(local)
         // Host resiliente: se o socket cair ("network"), reconecta/recria
         // com o mesmo peer_id da live; espectadores religam sozinhos.
         c.peer=resilientPeer({id:live.peer_id,
           onCall:call=>{const old=c.calls[call.peer]
             if(old&&old!==call){try{old.close()}catch{}}
-            c.calls[call.peer]=call;call.answer(c.local)
+            c.calls[call.peer]=call;call.answer(c.out||c.local)
             call.on('close',()=>{if(c.calls[call.peer]===call)delete c.calls[call.peer]})
             call.on('error',()=>{})},
           onStatus:st=>{if(!dead)setConn(st)}})
@@ -71,9 +89,9 @@ function Stage({me,live,hosting,onExit}){
         // Espectador resiliente: queda de rede/ICE religa p/ o host em
         // vez de encerrar a live na tela. Só broadcast/DB encerra.
         let endedRef=false,lastCall=0
-        const callHost=()=>{
+        const callHost=force=>{
           if(dead||endedRef)return
-          const now=Date.now();if(now-lastCall<2500)return;lastCall=now
+          const now=Date.now();if(!force&&now-lastCall<2500)return;lastCall=now
           const call=c.peer?.call(live.peer_id,dummyStream());if(!call)return
           const old=c.call;c.call=call
           if(old&&old!==call){try{old.close()}catch{}}
@@ -109,7 +127,9 @@ function Stage({me,live,hosting,onExit}){
       document.removeEventListener('visibilitychange',onBack)
       window.removeEventListener('pagehide',bye);bye()
       c.call?.close();Object.values(c.calls).forEach(x=>x.close());c.peer?.destroy()
-      c.local?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
+      c.local?.getTracks().forEach(t=>t.stop())
+      if(c.composite)cancelAnimationFrame(c.composite.raf)
+      c.screen?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
 
   const send=()=>{const t=txt.trim();if(!t)return;setTxt('')
@@ -118,6 +138,85 @@ function Stage({me,live,hosting,onExit}){
   const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v)}
   const toggleBoard=on=>{setBoard(on)
     R.current.ch?.send({type:'broadcast',event:'board-state',payload:{on}})}
+  // Estúdio: salva no aparelho + transmite a config p/ todos (debounce
+  // p/ sliders/digitação não inundarem o canal).
+  const studioTimer=useRef()
+  const changeStudio=cfg=>{setStudio(cfg);studioRef.current=cfg
+    try{localStorage.setItem('pg-live-studio',JSON.stringify(cfg))}catch{}
+    clearTimeout(studioTimer.current)
+    studioTimer.current=setTimeout(()=>R.current.ch?.send(
+      {type:'broadcast',event:'studio',payload:cfg}),180)}
+  const lastSticker=useRef(0)
+  const sendSticker=emoji=>{const now=Date.now()
+    if(now-lastSticker.current<700)return;lastSticker.current=now
+    R.current.ch?.send({type:'broadcast',event:'sticker',payload:{
+      id:now+'-'+Math.random().toString(36).slice(2,7),emoji,
+      x:12+Math.random()*76,y:38+Math.random()*34,
+      size:44+Math.round(Math.random()*30),from:me.display_name}})}
+  // Compartilhar tela (jogo/aula): troca a trilha de vídeo de todas as
+  // chamadas (replaceTrack, sem renegociar); câmera vira PiP p/ o host.
+  const swapVideoTrack=async track=>{
+    let ok=0,fail=0
+    for(const call of Object.values(R.current.calls)){
+      const sender=call.peerConnection?.getSenders?.()
+        .find(s=>s.track?.kind==='video')
+      if(!sender){fail++;continue}
+      try{await sender.replaceTrack(track);ok++}catch{fail++}}
+    return{ok,fail}}
+  const stopShare=async()=>{
+    const c=R.current;if(!c.screen)return
+    const camTrack=c.local?.getVideoTracks()[0]
+    if(c.composite){cancelAnimationFrame(c.composite.raf);c.composite=null}
+    c.screen.getTracks().forEach(t=>t.stop());c.screen=null
+    c.out=c.local;setStream(c.local);setSharing(false);setScreenMode(false)
+    c.ch?.send({type:'broadcast',event:'stage-mode',payload:{screen:false}})
+    if(camTrack){const{fail}=await swapVideoTrack(camTrack)
+      if(fail)c.ch?.send({type:'broadcast',event:'recall',payload:{}})}}
+  const startShare=async()=>{
+    const c=R.current
+    if(!navigator.mediaDevices?.getDisplayMedia)
+      return setErr('Compartilhar tela não funciona neste aparelho/navegador (no iPhone não é liberado). Use um computador ou tablet Android/Chrome para mostrar a tela do jogo.')
+    let scr
+    try{scr=await navigator.mediaDevices.getDisplayMedia(
+      {video:{frameRate:{ideal:30}},audio:false})}
+    catch{return} // cancelou na janela do navegador
+    const track=scr.getVideoTracks()[0]
+    if(!track){scr.getTracks().forEach(t=>t.stop());return}
+    track.onended=()=>stopShare() // "Parar de compartilhar" do navegador
+    c.screen=scr
+    const audio=c.local?.getAudioTracks()||[]
+    const camTrack=c.local?.getVideoTracks()[0]
+    let outTrack=track
+    if(camTrack){
+      // Tela + câmera em PiP num canvas 1280x720: o espectador vê os
+      // dois numa trilha só (sem renegociar a chamada).
+      const cv=document.createElement('canvas');cv.width=1280;cv.height=720
+      const cx=cv.getContext('2d')
+      const mk=s=>{const v=document.createElement('video')
+        v.muted=true;v.playsInline=true;v.srcObject=s;v.play().catch(()=>{});return v}
+      const vScr=mk(scr),vCam=mk(c.local)
+      const comp={raf:0};c.composite=comp
+      const draw=()=>{if(c.composite!==comp)return
+        cx.fillStyle='#000';cx.fillRect(0,0,1280,720)
+        if(vScr.videoWidth){const sc=Math.min(1280/vScr.videoWidth,720/vScr.videoHeight)
+          const w=vScr.videoWidth*sc,h=vScr.videoHeight*sc
+          cx.drawImage(vScr,(1280-w)/2,(720-h)/2,w,h)}
+        if(camTrack.enabled&&vCam.videoWidth){
+          const w=300,h=169,x=1280-w-24,y=720-h-24
+          cx.save();cx.beginPath();cx.roundRect(x,y,w,h,16);cx.clip()
+          cx.drawImage(vCam,x,y,w,h);cx.restore()
+          cx.strokeStyle='rgba(255,255,255,.5)';cx.lineWidth=3
+          cx.beginPath();cx.roundRect(x,y,w,h,16);cx.stroke()}
+        comp.raf=requestAnimationFrame(draw)}
+      draw()
+      outTrack=cv.captureStream(30).getVideoTracks()[0]||track}
+    c.out=new MediaStream([outTrack,...audio])
+    setStream(c.out);setSharing(true);setScreenMode(true);setErr('')
+    c.ch?.send({type:'broadcast',event:'stage-mode',payload:{screen:true}})
+    const{fail}=await swapVideoTrack(outTrack)
+    // Sem trilha de vídeo anterior (host entrou só com áudio): pede p/
+    // os espectadores religarem, já recebendo a tela.
+    if(fail)c.ch?.send({type:'broadcast',event:'recall',payload:{}})}
   const endLive=async del=>{somSairSala()
     R.current.ch?.send({type:'broadcast',event:'live-ended',payload:{deleted:del}})
     if(del)await supabase.from('lives').delete().eq('id',live.id)
@@ -133,6 +232,13 @@ function Stage({me,live,hosting,onExit}){
       {err&&<span className="text-sm text-red-400">{err}</span>}
       {hosting
         ?<span className="ml-auto flex gap-2 flex-wrap">
+          <button onClick={sharing?stopShare:startShare}
+            className={`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${sharing?'bg-red-600':'bg-white/10 hover:bg-white/20'}`}>
+            {sharing?<MonitorOff size={15}/>:<MonitorUp size={15}/>}
+            {sharing?'Parar tela':'Compartilhar tela'}</button>
+          <button onClick={()=>setStudioOpen(o=>!o)}
+            className={`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${studioOpen?'bg-fuchsia-600':'bg-white/10 hover:bg-white/20'}`}>
+            <Clapperboard size={15}/>Estúdio</button>
           <button onClick={()=>toggleBoard(!board)}
             className={`rounded-xl px-4 py-2 text-sm font-bold flex gap-1 items-center ${board?'bg-fuchsia-600':'bg-white/10 hover:bg-white/20'}`}>
             <PenLine size={15}/>{board?'Fechar quadro':'Quadro da aula'}</button>
@@ -152,15 +258,17 @@ function Stage({me,live,hosting,onExit}){
             <PhoneOff size={15}/>Sair</button></span>}
     </div>
     <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
-      <div className="relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center frame-galaxy">
+      <div className="relative rounded-2xl overflow-hidden glass aspect-video flex items-center justify-center frame-galaxy bg-black">
         {stream&&!ended
           ?<video ref={vidRef} autoPlay playsInline controls={!hosting} muted={hosting}
-              className="absolute inset-0 w-full h-full object-cover"/>
+              className={`absolute inset-0 w-full h-full ${screenMode?'object-contain':'object-cover'}`}/>
           :<p className="text-gray-400 text-sm px-4 text-center">
               {ended?(deleted?'🗑️ A live foi finalizada e excluída pelo dono.':'🔴 A live terminou. Obrigado por assistir!'):'Conectando na live...'}</p>}
         {board&&!ended&&<Whiteboard channelRef={{get current(){return R.current.ch}}}
           hosting={hosting} onClose={()=>toggleBoard(false)}/>}
-        <span className="absolute top-2 left-2 z-20 bg-red-600 text-white text-xs font-bold rounded px-2 py-0.5">AO VIVO</span>
+        {!ended&&<StudioOverlay cfg={studio} stickers={stickers}/>}
+        <span className="absolute top-2 left-2 z-40 bg-red-600 text-white text-xs font-bold rounded px-2 py-0.5">AO VIVO</span>
+        {screenMode&&<span className="absolute top-2 right-2 z-40 bg-black/70 text-white text-xs font-bold rounded px-2 py-0.5">🖥️ Tela compartilhada</span>}
       </div>
       <div className="glass rounded-2xl flex flex-col p-3 h-72 lg:h-auto min-h-0">
         <b className="text-sm mb-2">💬 Chat da live</b>
@@ -177,6 +285,14 @@ function Stage({me,live,hosting,onExit}){
         </div>
       </div>
     </div>
+    {hosting&&studioOpen&&<StudioPanel cfg={studio} onChange={changeStudio}
+      me={me} onSticker={sendSticker}/>}
+    {!hosting&&!ended&&<div className="flex items-center gap-1 justify-center">
+      <span className="text-xs text-gray-400 mr-1">Reagir:</span>
+      {QUICK_REACTIONS.map(e=><button key={e} title="Mandar reação para a tela"
+        onClick={()=>sendSticker(e)}
+        className="text-2xl rounded-lg px-1.5 py-1 hover:bg-white/15 hover:scale-125 transition">{e}</button>)}
+    </div>}
     {hosting&&<div className="flex justify-center gap-3">
       <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
       <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>

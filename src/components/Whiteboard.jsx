@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Pen,Eraser,Trash2,X} from 'lucide-react'
+import {Pen,Eraser,Trash2,X,Maximize,Minimize} from 'lucide-react'
 
 // Quadro branco da live (aulas): host desenha com mouse/toque/caneta,
 // espectadores veem em tempo real. Traços via broadcast no canal da live,
@@ -10,6 +10,24 @@ const WIDTHS=[{id:3,label:'Fino'},{id:6,label:'Médio'},{id:12,label:'Grosso'}]
 
 export default function Whiteboard({channelRef,hosting,onClose}){
   const canvasRef=useRef(),strokesRef=useRef([]),curRef=useRef(null),sendTimer=useRef()
+  const wrapRef=useRef(),[full,setFull]=useState(false),[fakeFull,setFakeFull]=useState(false)
+  // Tela cheia p/ desenhar no tablet: fullscreen nativo quando existe;
+  // sem suporte (iPhone Safari), overlay gigante cobrindo a tela toda.
+  const toggleFull=async()=>{
+    if(fakeFull)return setFakeFull(false)
+    try{
+      if(document.fullscreenElement)await document.exitFullscreen()
+      else if(wrapRef.current?.requestFullscreen)await wrapRef.current.requestFullscreen()
+      else setFakeFull(true)
+    }catch{setFakeFull(true)}}
+  useEffect(()=>{
+    const onFs=()=>setFull(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange',onFs)
+    const onKey=e=>{if(e.key==='Escape')setFakeFull(false)}
+    window.addEventListener('keydown',onKey)
+    return()=>{document.removeEventListener('fullscreenchange',onFs)
+      window.removeEventListener('keydown',onKey)}},[])
+  const isFull=full||fakeFull
   const [color,setColor]=useState(COLORS[0]),[width,setWidth]=useState(6),[erase,setErase]=useState(false)
   const toolRef=useRef({color,width,erase})
   toolRef.current={color,width,erase}
@@ -66,7 +84,10 @@ export default function Whiteboard({channelRef,hosting,onClose}){
   const up=()=>{if(!curRef.current)return;flush();curRef.current=null}
   const clear=()=>{strokesRef.current=[];paintBg();send('board-clear',{})}
 
-  return <div className="absolute inset-0 z-10 flex flex-col bg-white rounded-2xl overflow-hidden">
+  return <div ref={wrapRef}
+    className={fakeFull
+      ?'fixed inset-0 z-[95] flex flex-col bg-white'
+      :'absolute inset-0 z-10 flex flex-col bg-white rounded-2xl overflow-hidden'}>
     {hosting&&<div className="flex items-center gap-2 flex-wrap px-3 py-2 bg-gray-900 text-white">
       <span className="text-sm font-bold flex items-center gap-1"><Pen size={15}/>Quadro</span>
       {COLORS.map(c=><button key={c} title="Cor da caneta" onClick={()=>{setColor(c);setErase(false)}}
@@ -79,6 +100,9 @@ export default function Whiteboard({channelRef,hosting,onClose}){
         <Eraser size={14}/>Borracha</button>
       <button onClick={clear} className="rounded-lg px-2 py-1 text-xs bg-white/10 flex gap-1 items-center">
         <Trash2 size={14}/>Limpar</button>
+      <button onClick={toggleFull} title="Quadro em tela cheia (ótimo no tablet)"
+        className="rounded-lg px-2 py-1 text-xs bg-white/10 flex gap-1 items-center">
+        {isFull?<Minimize size={14}/>:<Maximize size={14}/>}{isFull?'Sair da tela cheia':'Tela cheia'}</button>
       <button onClick={onClose} title="Fechar quadro (some para todos)"
         className="ml-auto rounded-lg px-2 py-1 text-xs bg-red-600 flex gap-1 items-center">
         <X size={14}/>Fechar quadro</button>
@@ -89,5 +113,8 @@ export default function Whiteboard({channelRef,hosting,onClose}){
       style={{touchAction:'none'}}/>
     {!hosting&&<span className="absolute bottom-2 left-2 bg-gray-900/80 text-white text-xs rounded px-2 py-0.5">
       🖊️ Quadro da aula</span>}
+    {!hosting&&<button onClick={toggleFull} title="Quadro em tela cheia"
+      className="absolute bottom-2 right-2 bg-gray-900/80 hover:bg-gray-900 text-white text-xs rounded-lg px-2.5 py-1.5 flex gap-1 items-center">
+      {isFull?<Minimize size={13}/>:<Maximize size={13}/>}{isFull?'Sair':'Tela cheia'}</button>}
   </div>
 }
