@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from 'react'
 import {resilientPeer} from '../lib/peer'
-import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2,MonitorUp,MonitorOff,Clapperboard} from 'lucide-react'
+import {Video,VideoOff,Mic,MicOff,PhoneOff,Eye,Send,Radio,PenLine,Trash2,MonitorUp,MonitorOff,Clapperboard,Pencil,Check,BookOpen} from 'lucide-react'
 import {supabase,ultraActive} from '../lib/supabase'
 import Avatar from './Avatar'
 import FollowButton from './FollowButton'
 import Whiteboard from './Whiteboard'
 import {StudioOverlay,StudioPanel,loadStudio,defaultStudio,QUICK_REACTIONS} from './LiveStudio'
+import {ResourcesEditor,ResourcesList,sanitizeResources} from './LiveResources'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {somAlguemEntrou,somSairSala} from '../lib/sound'
 
@@ -26,6 +27,11 @@ function Stage({me,live,hosting,onExit}){
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
   const [sharing,setSharing]=useState(false),[screenMode,setScreenMode]=useState(false)
   const [studioOpen,setStudioOpen]=useState(false)
+  const [liveTitle,setLiveTitle]=useState(live.title||'')
+  const [resources,setResources]=useState(()=>sanitizeResources(live.resources))
+  const [editTitle,setEditTitle]=useState(false),[titleDraft,setTitleDraft]=useState('')
+  const [matOpen,setMatOpen]=useState(false)
+  const metaRef=useRef({title:live.title||'',resources:sanitizeResources(live.resources)})
   const [studio,setStudio]=useState(()=>hosting?loadStudio():defaultStudio())
   const [stickers,setStickers]=useState([])
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
@@ -50,10 +56,14 @@ function Stage({me,live,hosting,onExit}){
         if(hosting&&key!==me.id&&Date.now()-c.presenceDesde>3000)somSairSala()})
       .on('broadcast',{event:'board-state'},({payload})=>{if(!hosting)setBoard(!!payload.on)})
       .on('broadcast',{event:'studio'},({payload})=>{if(!hosting&&payload)setStudio(payload)})
+      .on('broadcast',{event:'live-meta'},({payload})=>{if(!hosting&&payload){
+        if(typeof payload.title==='string')setLiveTitle(payload.title)
+        setResources(sanitizeResources(payload.resources))}})
       .on('broadcast',{event:'studio-request'},()=>{if(hosting){
         ch.send({type:'broadcast',event:'studio',payload:studioRef.current})
         ch.send({type:'broadcast',event:'stage-mode',
-          payload:{screen:!!R.current.screen}})}})
+          payload:{screen:!!R.current.screen}})
+        ch.send({type:'broadcast',event:'live-meta',payload:metaRef.current})}})
       .on('broadcast',{event:'stage-mode'},({payload})=>{if(!hosting)setScreenMode(!!payload.screen)})
       .on('broadcast',{event:'sticker'},({payload})=>{
         setStickers(s=>[...s.slice(-14),payload])
@@ -61,7 +71,9 @@ function Stage({me,live,hosting,onExit}){
       .on('broadcast',{event:'recall'},()=>{if(!hosting)c.callHost?.(true)})
       .on('broadcast',{event:'live-ended'},({payload})=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(!!payload.deleted);setEnded(true)}})
       .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
-        p=>{if(!p.new.active&&!hosting){c.markEnded?.();setConn(null);setEnded(true)}})
+        p=>{if(!hosting){if(typeof p.new.title==='string')setLiveTitle(p.new.title)
+            setResources(sanitizeResources(p.new.resources))}
+          if(!p.new.active&&!hosting){c.markEnded?.();setConn(null);setEnded(true)}})
       .on('postgres_changes',{event:'DELETE',schema:'public',table:'lives',filter:`id=eq.${live.id}`},
         ()=>{if(!hosting){c.markEnded?.();setConn(null);setDeleted(true);setEnded(true)}})
       .subscribe(s=>{if(s==='SUBSCRIBED'){ch.track({id:me.id,name:me.display_name,host:hosting})
@@ -146,6 +158,15 @@ function Stage({me,live,hosting,onExit}){
     clearTimeout(studioTimer.current)
     studioTimer.current=setTimeout(()=>R.current.ch?.send(
       {type:'broadcast',event:'studio',payload:cfg}),180)}
+  // Título/materiais: grava na tabela (quem entra depois recebe) +
+  // broadcast imediato p/ quem já está assistindo.
+  const saveMeta=(title,res)=>{const t=(title??liveTitle).trim().slice(0,80)
+    const r=sanitizeResources(res??resources)
+    setLiveTitle(t);setResources(r);metaRef.current={title:t,resources:r}
+    supabase.from('lives').update({title:t||`Live de ${me.display_name}`,resources:r})
+      .eq('id',live.id).then(()=>{})
+    R.current.ch?.send({type:'broadcast',event:'live-meta',
+      payload:{title:t||`Live de ${me.display_name}`,resources:r}})}
   const lastSticker=useRef(0)
   const sendSticker=emoji=>{const now=Date.now()
     if(now-lastSticker.current<700)return;lastSticker.current=now
@@ -226,7 +247,24 @@ function Stage({me,live,hosting,onExit}){
 
   return <div className="p-4 max-w-6xl mx-auto space-y-3">
     <div className="flex items-center gap-3 flex-wrap">
-      <span className="live-dot"/><b className="text-lg">{live.title}</b>
+      <span className="live-dot"/>
+      {hosting&&editTitle
+        ?<span className="flex items-center gap-1.5">
+          <input value={titleDraft} onChange={e=>setTitleDraft(e.target.value)}
+            maxLength={80} autoFocus placeholder="Nome da live"
+            onKeyDown={e=>{if(e.key==='Enter'){saveMeta(titleDraft);setEditTitle(false)}}}
+            className="rounded-xl bg-white/5 border border-fuchsia-400 px-3 py-1.5 outline-none font-bold"/>
+          <button title="Salvar nome da live"
+            onClick={()=>{saveMeta(titleDraft);setEditTitle(false)}}
+            className="neon rounded-xl p-2"><Check size={16}/></button></span>
+        :<b className="text-lg">{liveTitle||live.title}</b>}
+      {hosting&&!editTitle&&<button title="Editar nome da live"
+        onClick={()=>{setTitleDraft(liveTitle);setEditTitle(true)}}
+        className="text-gray-400 hover:text-white"><Pencil size={15}/></button>}
+      {(hosting||resources.length>0)&&<button onClick={()=>setMatOpen(o=>!o)}
+        title="Materiais e links da live"
+        className={`rounded-xl px-3 py-1.5 text-sm font-bold flex gap-1 items-center ${matOpen?'bg-fuchsia-600':'bg-white/10 hover:bg-white/20'}`}>
+        <BookOpen size={15}/>📚 Materiais{resources.length?` (${resources.length})`:''}</button>}
       <span className="text-sm text-gray-400 flex items-center gap-1"><Eye size={15}/>{viewers} assistindo</span>
       {conn&&!ended&&<span className="text-sm text-amber-300 animate-pulse">🔄 Reconectando {hosting?'a live':'áudio'}…</span>}
       {err&&<span className="text-sm text-red-400">{err}</span>}
@@ -285,6 +323,11 @@ function Stage({me,live,hosting,onExit}){
         </div>
       </div>
     </div>
+    {matOpen&&(hosting
+      ?<div className="glass rounded-2xl p-3">
+        <ResourcesEditor me={me} resources={resources}
+          onChange={r=>saveMeta(undefined,r)}/></div>
+      :<ResourcesList resources={resources}/>)}
     {hosting&&studioOpen&&<StudioPanel cfg={studio} onChange={changeStudio}
       me={me} onSticker={sendSticker}/>}
     {!hosting&&!ended&&<div className="flex items-center gap-1 justify-center">
@@ -314,8 +357,13 @@ export default function Club({me,openShop,onRequireAuth,onProfile}){
   const guest=!me,ultra=ultraActive(me)
   const [lives,setLives]=useState([]),[stage,setStage]=useState(null) // {live,hosting}
   const [title,setTitle]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('')
+  const [draftRes,setDraftRes]=useState(()=>{try{
+    return sanitizeResources(JSON.parse(localStorage.getItem('pg-live-resources')||'[]'))}
+    catch{return[]}})
+  const changeDraftRes=r=>{setDraftRes(r)
+    try{localStorage.setItem('pg-live-resources',JSON.stringify(r))}catch{}}
   // Select explícito: visitante não tem acesso a peer_id (não entra na live).
-  const cols='id,host_id,title,active,started_at,ended_at'+(guest?'':',peer_id')
+  const cols='id,host_id,title,resources,active,started_at,ended_at'+(guest?'':',peer_id')
     +',host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)'
   const load=async()=>{const since=new Date(Date.now()-12*3600e3).toISOString()
     const {data}=await supabase.from('lives')
@@ -333,7 +381,7 @@ export default function Club({me,openShop,onRequireAuth,onProfile}){
   const startLive=async()=>{if(busy)return;setBusy(true);setErr('')
     const peer_id=`live-${me.id}-${Math.random().toString(36).slice(2,8)}`
     const {data,error}=await supabase.from('lives')
-      .insert({host_id:me.id,peer_id,title:title.trim()||`Live de ${me.display_name}`})
+      .insert({host_id:me.id,peer_id,title:title.trim().slice(0,80)||`Live de ${me.display_name}`,resources:sanitizeResources(draftRes)})
       .select('*,host:profiles!lives_host_id_fkey(display_name,avatar_url,is_vip,vip_until,ultra_until,nick_effect,nick_effect_until)').single()
     setBusy(false)
     if(error)return setErr(error.message.includes('lives_one_active')
@@ -348,7 +396,7 @@ export default function Club({me,openShop,onRequireAuth,onProfile}){
       <h2 className="text-2xl font-extrabold">🎥 Club</h2>
       <p className="text-sm text-gray-300 mt-1">Lives ao vivo da comunidade. Todo mundo assiste e comenta —
         só membro <b className="text-fuchsia-300">💎 Ultra</b> transmite.</p>
-      {ultra?<div className="flex gap-2 mt-4 flex-wrap">
+      {ultra?<><div className="flex gap-2 mt-4 flex-wrap">
           <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={80}
             placeholder="Título da sua live (ex: Conversação em inglês ao vivo)"
             className="flex-1 min-w-56 rounded-xl bg-white/5 border border-white/10 px-4 py-3 outline-none focus:border-fuchsia-400"/>
@@ -356,6 +404,8 @@ export default function Club({me,openShop,onRequireAuth,onProfile}){
             className="ultra rounded-xl px-5 py-3 font-bold flex gap-2 items-center disabled:opacity-40">
             <Radio size={18}/>{busy?'Abrindo...':'Entrar ao vivo'}</button>
         </div>
+        <div className="mt-3"><ResourcesEditor me={me} compact
+          resources={draftRes} onChange={changeDraftRes}/></div></>
       :<button onClick={guest?()=>onRequireAuth?.():openShop} className="ultra rounded-xl px-5 py-3 font-bold mt-4">
           💎 Virar Ultra e fazer lives — R$ 49,90/mês</button>}
       {err&&<p className="text-sm text-red-300 mt-2">{err}</p>}
@@ -369,6 +419,8 @@ export default function Club({me,openShop,onRequireAuth,onProfile}){
             <span className="text-xs text-gray-500 ml-auto">
               desde {new Date(l.started_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</span></div>
           <h3 className="font-bold text-lg">{l.title}</h3>
+          {sanitizeResources(l.resources).length>0&&<p className="text-xs text-fuchsia-300 font-semibold">
+            📚 {sanitizeResources(l.resources).length} material(is) e links na live</p>}
           <div className="flex items-center gap-2">
             {guest
               ?<><Avatar p={l.host} size={34}/>
