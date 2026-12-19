@@ -66,6 +66,13 @@ body{background:#0B0F19;color:#e5e7eb;font-family:system-ui,sans-serif}
 @keyframes gift-pop{0%,12%{transform:scale(.7);opacity:0}25%{transform:scale(1.06);opacity:1}35%,85%{transform:scale(1);opacity:1}100%{opacity:0}}
 .coin-toast{animation:coin-toast .35s cubic-bezier(.2,1.6,.4,1) both}
 @keyframes coin-toast{from{transform:translateY(16px) scale(.92);opacity:0}to{transform:none;opacity:1}}
+/* Sticker da live: pop + flutua subindo e some */
+.live-sticker{animation:live-sticker 4s ease-out both;transform:translate(-50%,-50%)}
+@keyframes live-sticker{0%{transform:translate(-50%,-30%) scale(.3) rotate(-14deg);opacity:0}
+  14%{transform:translate(-50%,-50%) scale(1.25) rotate(5deg);opacity:1}
+  26%{transform:translate(-50%,-56%) scale(1) rotate(0)}
+  55%{transform:translate(-50%,-95%) scale(1.05) rotate(-4deg);opacity:1}
+  100%{transform:translate(-50%,-190%) scale(.95) rotate(4deg);opacity:0}}
 
 /* Celular deitado (paisagem, pouca altura): nada pode sumir.
    Cabeçalho numa linha só (rola p/ lado se precisar), sala vira
