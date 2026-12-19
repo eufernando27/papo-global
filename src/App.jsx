@@ -253,8 +253,7 @@ export default function App(){
         <span className="flex items-center gap-1.5 rounded-full bg-red-600 text-white text-xs font-extrabold px-2.5 py-1 animate-pulse">
           <span className="w-2 h-2 rounded-full bg-white"/>AO VIVO</span>
         <span className="text-sm sm:text-base font-bold">
-          🔴 {livesNow.length===1?'1 live rolando agora':`${livesNow.length} lives rolando agora`}
-          <span className="font-semibold text-red-100"> — {livesNow.slice(0,3).map(l=>`“${l.title||'Live'}” · ${l.host?.display_name||'Alguém'}`).join('  |  ')}{livesNow.length>3?' e mais':''}</span></span>
+          🔴 {livesNow.length===1?'Tem live rolando agora!':`Tem ${livesNow.length} lives rolando agora!`}</span>
         <span className="ml-auto bg-white text-red-700 rounded-xl px-4 py-2 text-sm font-extrabold">▶ Entrar</span>
       </button></div>}
     {view==='club'
