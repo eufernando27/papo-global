@@ -277,3 +277,8 @@ export function somSeguidorNovo(){ // alguém começou a te seguir
   if(somMudo()||!podeTocar('seguidor',2500))return
   nota(783.99,0,0.18,0.06);nota(1046.5,0.12,0.35,0.06)
 }
+export function somLiveComecou(){ // 🔴 live nova no Club: chamado de TV
+  if(somMudo()||!podeTocar('live',4000))return
+  nota(880,0,0.16,0.07,'triangle');nota(1174.66,0.13,0.16,0.07,'triangle')
+  nota(1567.98,0.26,0.4,0.08,'triangle')
+}
