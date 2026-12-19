@@ -21,7 +21,9 @@ const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height
 // Chat e contagem de espectadores via canal Realtime (broadcast + presence).
 function Stage({me,live,hosting,onExit}){
   const [stream,setStream]=useState(null),[viewers,setViewers]=useState(0),[msgs,setMsgs]=useState([])
-  const [txt,setTxt]=useState(''),[mic,setMic]=useState(true),[cam,setCam]=useState(true)
+  const [txt,setTxt]=useState(''),[mic,setMic]=useState(false),[cam,setCam]=useState(false)
+  const [hasMic,setHasMic]=useState(false),[hasCam,setHasCam]=useState(false),[mediaBusy,setMediaBusy]=useState(false)
+  const [hostMic,setHostMic]=useState(false),[hostCam,setHostCam]=useState(false)
   const [err,setErr]=useState(''),[conn,setConn]=useState(null),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
   const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
@@ -63,8 +65,13 @@ function Stage({me,live,hosting,onExit}){
         ch.send({type:'broadcast',event:'studio',payload:studioRef.current})
         ch.send({type:'broadcast',event:'stage-mode',
           payload:{screen:!!R.current.screen}})
+        ch.send({type:'broadcast',event:'host-media',payload:{
+          mic:!!R.current.local?.getAudioTracks().some(t=>t.enabled),
+          cam:!!R.current.local?.getVideoTracks().some(t=>t.enabled)}})
         ch.send({type:'broadcast',event:'live-meta',payload:metaRef.current})}})
       .on('broadcast',{event:'stage-mode'},({payload})=>{if(!hosting)setScreenMode(!!payload.screen)})
+      .on('broadcast',{event:'host-media'},({payload})=>{if(!hosting&&payload){
+        setHostMic(!!payload.mic);setHostCam(!!payload.cam)}})
       .on('broadcast',{event:'sticker'},({payload})=>{
         setStickers(s=>[...s.slice(-14),payload])
         setTimeout(()=>setStickers(s=>s.filter(x=>x.id!==payload.id)),4100)})
@@ -82,12 +89,13 @@ function Stage({me,live,hosting,onExit}){
     c.ch=ch
     ;(async()=>{
       if(hosting){
-        let local
-        try{local=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
-        catch{try{local=await navigator.mediaDevices.getUserMedia({audio:true});setCam(false)}
-          catch{return setErr('Sem acesso ao microfone/câmera. Permita no navegador e tente de novo.')}}
-        if(dead){local.getTracks().forEach(t=>t.stop());return}
-        c.local=local;c.out=local;setStream(local)
+        // Live começa com mic e câmera DESLIGADOS (host não é pego
+        // desprevenido): nenhum pedido de permissão ao abrir. Um
+        // stream mudo/preto mantém as chamadas dos espectadores
+        // vivas; o host libera mic/câmera tocando nos botões.
+        c.local=new MediaStream();c.dummy=dummyStream();c.out=c.dummy
+        setMic(false);setCam(false);setHasMic(false);setHasCam(false)
+        setStream(c.dummy)
         // Host resiliente: se o socket cair ("network"), reconecta/recria
         // com o mesmo peer_id da live; espectadores religam sozinhos.
         c.peer=resilientPeer({id:live.peer_id,
@@ -139,15 +147,51 @@ function Stage({me,live,hosting,onExit}){
       document.removeEventListener('visibilitychange',onBack)
       window.removeEventListener('pagehide',bye);bye()
       c.call?.close();Object.values(c.calls).forEach(x=>x.close());c.peer?.destroy()
-      c.local?.getTracks().forEach(t=>t.stop())
+      c.local?.getTracks().forEach(t=>t.stop());c.dummy?.getTracks().forEach(t=>t.stop())
       if(c.composite)cancelAnimationFrame(c.composite.raf)
       c.screen?.getTracks().forEach(t=>t.stop());supabase.removeChannel(ch)}
   },[])
 
   const send=()=>{const t=txt.trim();if(!t)return;setTxt('')
     R.current.ch?.send({type:'broadcast',event:'chat',payload:{name:me.display_name,text:t,host:hosting}})}
-  const toggleMic=()=>{const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v);setMic(v)}
-  const toggleCam=()=>{const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v);setCam(v)}
+  const announceMedia=(m,camOn)=>R.current.ch?.send({type:'broadcast',
+    event:'host-media',payload:{mic:m,cam:camOn}})
+  // Liga um aparelho só no toque do host: pede permissão, troca a
+  // faixa muda/preta nas chamadas abertas (sem derrubar ninguém).
+  const enableDevice=async kind=>{const c=R.current
+    if(mediaBusy)return;setMediaBusy(true);setErr('')
+    try{const fresh=await navigator.mediaDevices.getUserMedia(
+        kind==='audio'?{audio:true}:{video:true})
+      const track=fresh.getTracks()[0];if(!track)throw new Error('sem faixa')
+      c.local??=new MediaStream()
+      c.local.getTracks().filter(t=>t.kind===kind).forEach(t=>{t.stop();c.local.removeTrack(t)})
+      track.enabled=true;c.local.addTrack(track)
+      if(kind==='audio'){setHasMic(true);setMic(true);announceMedia(true,cam)}
+      else{setHasCam(true);setCam(true);announceMedia(mic,true)
+        if(c.composite)c.composite.camTrack=track}
+      if(!c.screen){c.out=new MediaStream([
+        c.local.getVideoTracks()[0]||c.dummy.getVideoTracks()[0],
+        c.local.getAudioTracks()[0]||c.dummy.getAudioTracks()[0]].filter(Boolean))
+        setStream(c.out)}
+      else if(kind==='audio'){ // compartilhando: troca o áudio da saída
+        const old=c.out.getAudioTracks()[0];if(old)c.out.removeTrack(old)
+        c.out.addTrack(track)}
+      let fail=0
+      for(const call of Object.values(c.calls)){
+        const sender=call.peerConnection?.getSenders?.().find(x=>x.track?.kind===kind)
+        if(sender){try{await sender.replaceTrack(track)}catch{fail++}}
+        else fail++}
+      if(fail)c.ch?.send({type:'broadcast',event:'recall',payload:{}})
+    }catch(e){setErr(kind==='audio'
+      ?'Microfone não liberado. Permita no navegador e toque de novo.'
+      :'Câmera não liberada. Permita no navegador e toque de novo.')}
+    finally{setMediaBusy(false)}}
+  const toggleMic=()=>{if(!hasMic)return enableDevice('audio')
+    const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v)
+    setMic(v);announceMedia(v,cam)}
+  const toggleCam=()=>{if(!hasCam)return enableDevice('video')
+    const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v)
+    setCam(v);announceMedia(mic,v)}
   const toggleBoard=on=>{setBoard(on)
     R.current.ch?.send({type:'broadcast',event:'board-state',payload:{on}})}
   // Estúdio: salva no aparelho + transmite a config p/ todos (debounce
@@ -189,9 +233,12 @@ function Stage({me,live,hosting,onExit}){
     const camTrack=c.local?.getVideoTracks()[0]
     if(c.composite){cancelAnimationFrame(c.composite.raf);c.composite=null}
     c.screen.getTracks().forEach(t=>t.stop());c.screen=null
-    c.out=c.local;setStream(c.local);setSharing(false);setScreenMode(false)
+    c.out=new MediaStream([camTrack||c.dummy?.getVideoTracks()[0],
+      c.local?.getAudioTracks()[0]||c.dummy?.getAudioTracks()[0]].filter(Boolean))
+    setStream(c.out);setSharing(false);setScreenMode(false)
     c.ch?.send({type:'broadcast',event:'stage-mode',payload:{screen:false}})
-    if(camTrack){const{fail}=await swapVideoTrack(camTrack)
+    const back=camTrack||c.dummy?.getVideoTracks()[0]
+    if(back){const{fail}=await swapVideoTrack(back)
       if(fail)c.ch?.send({type:'broadcast',event:'recall',payload:{}})}}
   const startShare=async()=>{
     const c=R.current
@@ -216,13 +263,13 @@ function Stage({me,live,hosting,onExit}){
       const mk=s=>{const v=document.createElement('video')
         v.muted=true;v.playsInline=true;v.srcObject=s;v.play().catch(()=>{});return v}
       const vScr=mk(scr),vCam=mk(c.local)
-      const comp={raf:0};c.composite=comp
+      const comp={raf:0,camTrack};c.composite=comp
       const draw=()=>{if(c.composite!==comp)return
         cx.fillStyle='#000';cx.fillRect(0,0,1280,720)
         if(vScr.videoWidth){const sc=Math.min(1280/vScr.videoWidth,720/vScr.videoHeight)
           const w=vScr.videoWidth*sc,h=vScr.videoHeight*sc
           cx.drawImage(vScr,(1280-w)/2,(720-h)/2,w,h)}
-        if(camTrack.enabled&&vCam.videoWidth){
+        if(comp.camTrack?.enabled&&vCam.videoWidth){
           const w=300,h=169,x=1280-w-24,y=720-h-24
           cx.save();cx.beginPath();cx.roundRect(x,y,w,h,16);cx.clip()
           cx.drawImage(vCam,x,y,w,h);cx.restore()
@@ -302,6 +349,14 @@ function Stage({me,live,hosting,onExit}){
               className={`absolute inset-0 w-full h-full ${screenMode?'object-contain':'object-cover'}`}/>
           :<p className="text-gray-400 text-sm px-4 text-center">
               {ended?(deleted?'🗑️ A live foi finalizada e excluída pelo dono.':'🔴 A live terminou. Obrigado por assistir!'):'Conectando na live...'}</p>}
+        {!ended&&!screenMode&&((hosting&&!cam)||(!hosting&&stream&&!hostCam))&&
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/85 text-center px-4">
+            <Avatar p={hosting?me:live.host} size={84}/>
+            <p className="font-bold">{hosting?'📷 Sua câmera está desligada':`📷 Câmera de ${live.host?.display_name||'o host'} desligada`}</p>
+            <p className="text-sm text-gray-300">{hosting
+              ?(mic?'Você está só com voz. Toque na câmera para aparecer.':'Microfone e câmera desligados — toque nos botões abaixo para ligar.')
+              :(hostMic?'O host está só com voz por enquanto.':'O host ainda não ligou microfone/câmera.')}</p>
+          </div>}
         {board&&!ended&&<Whiteboard channelRef={{get current(){return R.current.ch}}}
           hosting={hosting} onClose={()=>toggleBoard(false)}/>}
         {!ended&&<StudioOverlay cfg={studio} stickers={stickers}/>}
@@ -336,9 +391,17 @@ function Stage({me,live,hosting,onExit}){
         onClick={()=>sendSticker(e)}
         className="text-2xl rounded-lg px-1.5 py-1 hover:bg-white/15 hover:scale-125 transition">{e}</button>)}
     </div>}
-    {hosting&&<div className="flex justify-center gap-3">
-      <button onClick={toggleMic} className={btn(mic)}>{mic?<Mic/>:<MicOff/>}</button>
-      <button onClick={toggleCam} className={btn(cam)}>{cam?<Video/>:<VideoOff/>}</button>
+    {hosting&&<div className="flex flex-wrap justify-center items-center gap-3">
+      <button onClick={toggleMic} disabled={mediaBusy}
+        aria-label={mic?'Desligar microfone':'Ligar microfone'}
+        title={mic?'Desligar microfone':'Microfone desligado — toque para falar'}
+        className={`${btn(mic)} disabled:opacity-50`}>{mic?<Mic/>:<MicOff/>}</button>
+      <span className="text-sm font-semibold">{mic?'🎙️ Microfone ligado':'🔇 Microfone desligado'}</span>
+      <button onClick={toggleCam} disabled={mediaBusy}
+        aria-label={cam?'Desligar câmera':'Ligar câmera'}
+        title={cam?'Desligar câmera':'Câmera desligada — toque para aparecer'}
+        className={`${btn(cam)} disabled:opacity-50`}>{cam?<Video/>:<VideoOff/>}</button>
+      <span className="text-sm font-semibold">{cam?'📷 Câmera ligada':'📷 Câmera desligada'}</span>
     </div>}
     <GiftOverlay gift={giftFx}/>
     {giftOpen&&<GiftPicker me={me} context="live" contextId={live.id}
