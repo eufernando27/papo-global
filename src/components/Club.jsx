@@ -292,7 +292,7 @@ function Stage({me,live,hosting,onExit}){
     onExit()}
   const btn=on=>`rounded-full p-3 ${on?'bg-white/10 hover:bg-white/20':'bg-red-500/80'}`
 
-  return <div className="p-4 max-w-6xl mx-auto space-y-3">
+  return <div className="p-4 max-w-6xl mx-auto space-y-3" style={{paddingBottom:'calc(1.5rem + env(safe-area-inset-bottom, 0px))'}}>
     <div className="flex items-center gap-3 flex-wrap">
       <span className="live-dot"/>
       {hosting&&editTitle
@@ -385,7 +385,8 @@ function Stage({me,live,hosting,onExit}){
       :<ResourcesList resources={resources}/>)}
     {hosting&&studioOpen&&<StudioPanel cfg={studio} onChange={changeStudio}
       me={me} onSticker={sendSticker}/>}
-    {!hosting&&!ended&&<div className="flex items-center gap-1 justify-center">
+    {!hosting&&!ended&&<div className="sticky bottom-2 z-20 flex items-center gap-1 justify-center rounded-2xl glass px-3 py-2 mx-auto w-fit max-w-full"
+      style={{marginBottom:'env(safe-area-inset-bottom, 0px)'}}>
       <span className="text-xs text-gray-400 mr-1">Reagir:</span>
       {QUICK_REACTIONS.map(e=><button key={e} title="Mandar reação para a tela"
         onClick={()=>sendSticker(e)}
