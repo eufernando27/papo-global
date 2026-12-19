@@ -10,9 +10,19 @@ import {ResourcesEditor,ResourcesList,sanitizeResources} from './LiveResources'
 import {GiftPicker,GiftOverlay} from './Gifts'
 import {somAlguemEntrou,somSairSala} from '../lib/sound'
 
-// Stream mudo p/ o espectador "ligar" para o host (PeerJS exige um stream na chamada)
-const dummyStream=()=>{const c=document.createElement('canvas');c.width=c.height=2
-  const s=c.captureStream(1)
+// Stream mudo/preto p/ manter as chamadas vivas com mic/câmera
+// desligados: os senders de áudio E vídeo já existem desde o início,
+// então ligar um aparelho é só replaceTrack (sem renegociar). O
+// canvas é redesenhado sem parar p/ a faixa preta gerar frames de
+// verdade (canvas estático 2x2 pode nascer "muted" e travar o
+// replaceTrack/placeholder no espectador, ex. iOS Safari).
+const dummyStream=()=>{const c=document.createElement('canvas');c.width=640;c.height=360
+  const cx=c.getContext('2d');let n=0
+  const draw=()=>{cx.fillStyle='#05050a';cx.fillRect(0,0,640,360)
+    cx.fillStyle=`rgba(255,255,255,${0.02+(n++%2)*0.01})`;cx.fillRect(0,0,4,4)}
+  draw();const s=c.captureStream(5)
+  const iv=setInterval(()=>{const t=s.getVideoTracks()[0]
+    if(!t||t.readyState!=='live'){clearInterval(iv);return}draw()},400)
   try{const ac=new AudioContext(),o=ac.createOscillator(),g=ac.createGain(),d=ac.createMediaStreamDestination()
     g.gain.value=0;o.connect(g);g.connect(d);o.start();s.addTrack(d.stream.getAudioTracks()[0])}catch{}
   return s}
@@ -24,6 +34,7 @@ function Stage({me,live,hosting,onExit}){
   const [txt,setTxt]=useState(''),[mic,setMic]=useState(false),[cam,setCam]=useState(false)
   const [hasMic,setHasMic]=useState(false),[hasCam,setHasCam]=useState(false),[mediaBusy,setMediaBusy]=useState(false)
   const [hostMic,setHostMic]=useState(false),[hostCam,setHostCam]=useState(false)
+  const [remoteVideo,setRemoteVideo]=useState(false) // frames reais chegando (espectador)
   const [err,setErr]=useState(''),[conn,setConn]=useState(null),[ended,setEnded]=useState(false),[deleted,setDeleted]=useState(false)
   const [board,setBoard]=useState(false),[confirmDel,setConfirmDel]=useState(false)
   const [giftOpen,setGiftOpen]=useState(false),[giftFx,setGiftFx]=useState(null)
@@ -38,7 +49,28 @@ function Stage({me,live,hosting,onExit}){
   const [stickers,setStickers]=useState([])
   const R=useRef({calls:{}}),vidRef=useRef(),endRef=useRef()
   const studioRef=useRef(studio);studioRef.current=studio
-  useEffect(()=>{if(vidRef.current&&stream)vidRef.current.srcObject=stream},[stream])
+  // Liga o stream no <video>, força play (autoplay pode travar no
+  // iOS) e detecta frames REAIS: placeholder do espectador some pelo
+  // vídeo chegando, não só pelo broadcast host-media (que pode se
+  // perder e deixar a tela presa em "câmera desligada").
+  useEffect(()=>{const v=vidRef.current;if(!v||!stream)return
+    if(v.srcObject!==stream)v.srcObject=stream
+    const tryPlay=()=>v.play?.().catch(()=>{})
+    tryPlay()
+    if(hosting)return
+    const check=()=>{const t=stream.getVideoTracks()[0]
+      const live=!!t&&t.readyState==='live'&&!t.muted&&v.videoWidth>16
+      setRemoteVideo(live)}
+    const iv=setInterval(check,700);check()
+    const tracks=stream.getVideoTracks()
+    tracks.forEach(t=>{t.addEventListener?.('unmute',check)
+      t.addEventListener?.('mute',check)})
+    v.addEventListener('playing',check);v.addEventListener('resize',check)
+    return()=>{clearInterval(iv)
+      tracks.forEach(t=>{t.removeEventListener?.('unmute',check)
+        t.removeEventListener?.('mute',check)})
+      v.removeEventListener('playing',check);v.removeEventListener('resize',check)}},
+  [stream,hosting])
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'})},[msgs])
 
   useEffect(()=>{let dead=false;const c=R.current;c.presenceDesde=Date.now()
@@ -156,6 +188,24 @@ function Stage({me,live,hosting,onExit}){
     R.current.ch?.send({type:'broadcast',event:'chat',payload:{name:me.display_name,text:t,host:hosting}})}
   const announceMedia=(m,camOn)=>R.current.ch?.send({type:'broadcast',
     event:'host-media',payload:{mic:m,cam:camOn}})
+  // Estado real a partir das faixas (nunca de closure velha de state).
+  const realMedia=()=>({mic:!!R.current.local?.getAudioTracks().some(t=>t.enabled),
+    cam:!!R.current.local?.getVideoTracks().some(t=>t.enabled)||!!R.current.screen})
+  const announceReal=()=>{const s=realMedia();announceMedia(s.mic,s.cam)}
+  // Reanuncia o estado a cada 3s: se um broadcast se perder (rede,
+  // espectador entrou no meio), o placeholder se corrige sozinho.
+  useEffect(()=>{if(!hosting)return
+    const iv=setInterval(announceReal,3000);return()=>clearInterval(iv)},[hosting])
+  // Espectador: host diz câmera ligada mas nenhum frame chega em 5s
+  // (replaceTrack falhou do outro lado) → religa uma vez p/ receber
+  // o stream atual do host.
+  const recallTried=useRef(false)
+  useEffect(()=>{if(hosting||ended)return
+    if(!hostCam){recallTried.current=false;return}
+    if(remoteVideo||recallTried.current)return
+    const t=setTimeout(()=>{recallTried.current=true
+      R.current.callHost?.(true)},5000)
+    return()=>clearTimeout(t)},[hosting,ended,hostCam,remoteVideo])
   // Liga um aparelho só no toque do host: pede permissão, troca a
   // faixa muda/preta nas chamadas abertas (sem derrubar ninguém).
   const enableDevice=async kind=>{const c=R.current
@@ -166,8 +216,8 @@ function Stage({me,live,hosting,onExit}){
       c.local??=new MediaStream()
       c.local.getTracks().filter(t=>t.kind===kind).forEach(t=>{t.stop();c.local.removeTrack(t)})
       track.enabled=true;c.local.addTrack(track)
-      if(kind==='audio'){setHasMic(true);setMic(true);announceMedia(true,cam)}
-      else{setHasCam(true);setCam(true);announceMedia(mic,true)
+      if(kind==='audio'){setHasMic(true);setMic(true)}
+      else{setHasCam(true);setCam(true)
         if(c.composite)c.composite.camTrack=track}
       if(!c.screen){c.out=new MediaStream([
         c.local.getVideoTracks()[0]||c.dummy.getVideoTracks()[0],
@@ -178,20 +228,26 @@ function Stage({me,live,hosting,onExit}){
         c.out.addTrack(track)}
       let fail=0
       for(const call of Object.values(c.calls)){
-        const sender=call.peerConnection?.getSenders?.().find(x=>x.track?.kind===kind)
+        const pc=call.peerConnection
+        // Sender pode estar com track null (faixa preta removida):
+        // procura também pelo transceiver do mesmo tipo.
+        const sender=pc?.getSenders?.().find(x=>x.track?.kind===kind)
+          ||pc?.getTransceivers?.().find(x=>x.receiver?.track?.kind===kind)?.sender
         if(sender){try{await sender.replaceTrack(track)}catch{fail++}}
-        else fail++}
+        else{try{pc?.addTrack(track,c.out)}catch{}fail++}}
+      // Sem sender p/ trocar: espectador religa e já recebe c.out novo.
       if(fail)c.ch?.send({type:'broadcast',event:'recall',payload:{}})
+      announceReal();setTimeout(announceReal,900)
     }catch(e){setErr(kind==='audio'
       ?'Microfone não liberado. Permita no navegador e toque de novo.'
       :'Câmera não liberada. Permita no navegador e toque de novo.')}
     finally{setMediaBusy(false)}}
   const toggleMic=()=>{if(!hasMic)return enableDevice('audio')
     const v=!mic;R.current.local?.getAudioTracks().forEach(t=>t.enabled=v)
-    setMic(v);announceMedia(v,cam)}
+    setMic(v);announceReal()}
   const toggleCam=()=>{if(!hasCam)return enableDevice('video')
     const v=!cam;R.current.local?.getVideoTracks().forEach(t=>t.enabled=v)
-    setCam(v);announceMedia(mic,v)}
+    setCam(v);announceReal()}
   const toggleBoard=on=>{setBoard(on)
     R.current.ch?.send({type:'broadcast',event:'board-state',payload:{on}})}
   // Estúdio: salva no aparelho + transmite a config p/ todos (debounce
@@ -223,8 +279,9 @@ function Stage({me,live,hosting,onExit}){
   const swapVideoTrack=async track=>{
     let ok=0,fail=0
     for(const call of Object.values(R.current.calls)){
-      const sender=call.peerConnection?.getSenders?.()
-        .find(s=>s.track?.kind==='video')
+      const pc=call.peerConnection
+      const sender=pc?.getSenders?.().find(s=>s.track?.kind==='video')
+        ||pc?.getTransceivers?.().find(x=>x.receiver?.track?.kind==='video')?.sender
       if(!sender){fail++;continue}
       try{await sender.replaceTrack(track);ok++}catch{fail++}}
     return{ok,fail}}
@@ -349,7 +406,7 @@ function Stage({me,live,hosting,onExit}){
               className={`absolute inset-0 w-full h-full ${screenMode?'object-contain':'object-cover'}`}/>
           :<p className="text-gray-400 text-sm px-4 text-center">
               {ended?(deleted?'🗑️ A live foi finalizada e excluída pelo dono.':'🔴 A live terminou. Obrigado por assistir!'):'Conectando na live...'}</p>}
-        {!ended&&!screenMode&&((hosting&&!cam)||(!hosting&&stream&&!hostCam))&&
+        {!ended&&!screenMode&&((hosting&&!cam)||(!hosting&&stream&&!hostCam&&!remoteVideo))&&
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/85 text-center px-4">
             <Avatar p={hosting?me:live.host} size={84}/>
             <p className="font-bold">{hosting?'📷 Sua câmera está desligada':`📷 Câmera de ${live.host?.display_name||'o host'} desligada`}</p>
